@@ -71,21 +71,27 @@ def test_immutable_files_are_cached_in_memory(fake):
     assert len(paths) == len(set(paths)), paths
 
 
-def test_disk_cache_survives_restart_and_offline(fake, tmp_path):
-    fake.client(cache_dir=tmp_path).champion_tiers()
-    fake.client(cache_dir=tmp_path).champion_augments(YASUO)
-
+def test_keeps_current_data_when_version_check_fails(fake):
+    now = [1000.0]
+    client = fake.client(clock=lambda: now[0])
+    client.champion_tiers()
     fake.offline = True
-    fake.requests.clear()
-    tiers = fake.client(cache_dir=tmp_path).champion_tiers()
-    assert tiers[0].champion.id == YASUO
-    data = fake.client(cache_dir=tmp_path).champion_augments(YASUO)
-    assert 3048 in data.stats
-    # 离线时只尝试过 versions.json，其余全走磁盘
-    assert set(fake.requests) == {"/data/versions.json"}
+    now[0] += VERSIONS_TTL_S + 1
+    # 检查新版本失败，但已下载的数据还在内存里，照常可用
+    assert client.champion_tiers()[0].champion.id == YASUO
 
 
-def test_offline_without_cache_raises(fake):
+def test_nothing_written_to_disk(fake, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    client = fake.client()
+    client.champion_tiers()
+    client.champion_augments(YASUO)
+    client.rate_augments(YASUO, [3048, 1095])
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_offline_at_startup_raises(fake):
     fake.offline = True
     with pytest.raises(AramKitError):
         fake.client().champion_tiers()

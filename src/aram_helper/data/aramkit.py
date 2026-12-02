@@ -9,19 +9,16 @@
     {resourcePath}/{locale}/resources/champions.json    -> 英雄名称
     {resourcePath}/{locale}/resources/augments.json     -> 海克斯名称和品质
 
-dataPath / resourcePath 里带内容哈希，同一路径的内容不会变，所以下载过一次就
-永久缓存在本地；只有 versions.json 每小时检查一次。网络不通时退回本地缓存。
-缓存放在用户目录（%LOCALAPPDATA%），不需要管理员权限，也不碰游戏目录。
+dataPath / resourcePath 里带内容哈希，同一路径的内容不会变，所以程序运行期间
+下载过一次就留在内存里；只有 versions.json 每小时检查一次。
+不往硬盘写任何文件：程序关掉，数据就没了，下次启动重新下载。
 """
 
 from __future__ import annotations
 
-import json
 import logging
-import re
 import threading
 import time
-from pathlib import Path
 from typing import Any, Callable, Iterable
 
 import httpx
@@ -54,51 +51,11 @@ def normalize_dataset(dataset: str | None) -> str:
     return dataset if dataset in DATASETS else "all"
 
 
-class DiskCache:
-    """把 JSON 按相对路径存到磁盘。root 为 None 时只用内存。"""
-
-    _SAFE = re.compile(r"[^A-Za-z0-9._\-/]")
-
-    def __init__(self, root: Path | None) -> None:
-        self.root = root
-
-    def _file(self, key: str) -> Path | None:
-        if self.root is None:
-            return None
-        safe = self._SAFE.sub("_", key).strip("/")
-        if ".." in safe.split("/"):
-            raise ValueError(f"非法缓存键：{key}")
-        return self.root / safe
-
-    def read(self, key: str) -> Any | None:
-        path = self._file(key)
-        if path is None or not path.is_file():
-            return None
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            logger.warning("缓存文件损坏，忽略：%s", path)
-            return None
-
-    def write(self, key: str, value: Any) -> None:
-        path = self._file(key)
-        if path is None:
-            return
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(path.suffix + ".tmp")
-            tmp.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
-            tmp.replace(path)
-        except OSError:
-            logger.warning("写缓存失败：%s", path, exc_info=True)
-
-
 class AramKitClient:
     def __init__(
         self,
         *,
         http: httpx.Client | None = None,
-        cache_dir: Path | None = None,
         locale: str = "zh-CN",
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -111,7 +68,6 @@ class AramKitClient:
             },
             follow_redirects=True,
         )
-        self._disk = DiskCache(cache_dir)
         self._locale = locale
         self._clock = clock
         self._lock = threading.RLock()
@@ -135,16 +91,11 @@ class AramKitClient:
             raise AramKitError(f"ARAMKit 返回的不是 JSON：{path}") from exc
 
     def _immutable(self, path: str) -> Any:
-        """内容哈希路径下的文件：内存 → 磁盘 → 网络，取到后永久缓存。"""
+        """内容哈希路径下的文件：每个只下载一次，之后从内存取。"""
         with self._lock:
-            if path in self._memory:
-                return self._memory[path]
-            value = self._disk.read(path)
-            if value is None:
-                value = self._get_json(path)
-                self._disk.write(path, value)
-            self._memory[path] = value
-            return value
+            if path not in self._memory:
+                self._memory[path] = self._get_json(path)
+            return self._memory[path]
 
     # ---- 版本 -----------------------------------------------------------
 
@@ -155,14 +106,13 @@ class AramKitClient:
                 return self._version
             try:
                 payload = self._get_json("data/versions.json")
-                self._disk.write("data/versions.json", payload)
             except AramKitError:
-                payload = self._disk.read("data/versions.json")
-                if payload is None:
-                    if self._version:
-                        return self._version
+                # 已经在用的数据还在内存里，检查新版本失败就继续用它
+                if self._version is None:
                     raise
-                logger.warning("ARAMKit 暂时连不上，使用本地缓存的数据版本")
+                logger.warning("检查 ARAMKit 新版本失败，继续使用 %s", self._version.version)
+                self._version_checked_at = now
+                return self._version
             self._version = _parse_version(payload)
             self._version_checked_at = now
             return self._version

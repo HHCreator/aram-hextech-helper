@@ -45,9 +45,9 @@ class FakeAramKit:
             return httpx.Response(404, text="not found")
         return httpx.Response(200, json=body)
 
-    def client(self, cache_dir: Path | None = None, **kwargs) -> AramKitClient:
+    def client(self, **kwargs) -> AramKitClient:
         http = httpx.Client(transport=httpx.MockTransport(self.handler))
-        return AramKitClient(http=http, cache_dir=cache_dir, **kwargs)
+        return AramKitClient(http=http, **kwargs)
 
 
 @pytest.fixture

@@ -15,7 +15,6 @@ import sys
 
 from aram_helper.data import AramKitClient, AramKitError, AugmentIndex
 from aram_helper.data.models import ChampionInfo
-from aram_helper.paths import cache_dir
 
 
 def _pct(value: float | None) -> str:
@@ -97,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--stage", type=int, choices=[1, 2, 3, 4])
 
     args = parser.parse_args(argv)
-    client = AramKitClient(cache_dir=cache_dir())
+    client = AramKitClient()
     try:
         {"tiers": cmd_tiers, "champ": cmd_champ, "rate": cmd_rate}[args.cmd](client, args)
     except AramKitError as exc:
