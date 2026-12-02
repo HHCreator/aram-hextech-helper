@@ -53,6 +53,30 @@ a = Analysis(
     excludes=excludes,
     noarchive=False,
 )
+
+# 会被顺带收进来、但用不到的大文件：软件渲染的 OpenGL、视频解码、Qt 自带翻译、
+# 虚拟键盘输入法插件（会连带 QtQuick / QML）、PDF 图片插件。
+DROP = (
+    "opengl32sw",
+    "opencv_videoio_ffmpeg",
+    "/translations/",
+    "qtvirtualkeyboard",
+    "qt6virtualkeyboard",
+    "qt6quick",
+    "qt6qml",
+    "qt6pdf",
+    "/imageformats/qpdf",
+)
+
+
+def _keep(entry):
+    name = entry[0].replace("\\", "/").lower()
+    return not any(part in name for part in DROP)
+
+
+a.binaries = [e for e in a.binaries if _keep(e)]
+a.datas = [e for e in a.datas if _keep(e)]
+
 pyz = PYZ(a.pure)
 
 exe = EXE(
