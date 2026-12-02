@@ -1,0 +1,210 @@
+{
+ "all": [
+  {
+   "id": 1095,
+   "rank": 1,
+   "tier": "S",
+   "sampleCount": 417759,
+   "pickRate": 0.0017,
+   "winRate": 0.5792,
+   "availableStages": [
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": 1134,
+   "rank": 2,
+   "tier": "S",
+   "sampleCount": 3568791,
+   "pickRate": 0.0149,
+   "winRate": 0.5774,
+   "availableStages": [
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": 1361,
+   "rank": 3,
+   "tier": "S",
+   "sampleCount": 1943675,
+   "pickRate": 0.0081,
+   "winRate": 0.546,
+   "availableStages": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "id": 3163,
+   "rank": 4,
+   "tier": "S",
+   "sampleCount": 1562360,
+   "pickRate": 0.0065,
+   "winRate": 0.542,
+   "availableStages": [
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": 1005,
+   "rank": 5,
+   "tier": "S",
+   "sampleCount": 551131,
+   "pickRate": 0.0023,
+   "winRate": 0.5418,
+   "availableStages": [
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": 2104,
+   "rank": 6,
+   "tier": "S",
+   "sampleCount": 815161,
+   "pickRate": 0.0034,
+   "winRate": 0.5397,
+   "availableStages": [
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": 1004,
+   "rank": 7,
+   "tier": "S",
+   "sampleCount": 7371446,
+   "pickRate": 0.0307,
+   "winRate": 0.538,
+   "availableStages": [
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": 3078,
+   "rank": 8,
+   "tier": "S",
+   "sampleCount": 13744202,
+   "pickRate": 0.0572,
+   "winRate": 0.5373,
+   "availableStages": [
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": 3048,
+   "rank": 9,
+   "tier": "S",
+   "sampleCount": 2687478,
+   "pickRate": 0.0112,
+   "winRate": 0.5375,
+   "availableStages": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "id": 1420,
+   "rank": 10,
+   "tier": "S",
+   "sampleCount": 781579,
+   "pickRate": 0.0033,
+   "winRate": 0.5365,
+   "availableStages": [
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": 3049,
+   "rank": 11,
+   "tier": "S",
+   "sampleCount": 4900550,
+   "pickRate": 0.0204,
+   "winRate": 0.5341,
+   "availableStages": [
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": 1204,
+   "rank": 12,
+   "tier": "S",
+   "sampleCount": 1177261,
+   "pickRate": 0.0049,
+   "winRate": 0.534,
+   "availableStages": [
+    1,
+    2,
+    3
+   ]
+  },
+  {
+   "id": 3051,
+   "rank": 13,
+   "tier": "S",
+   "sampleCount": 2112879,
+   "pickRate": 0.0088,
+   "winRate": 0.5327,
+   "availableStages": [
+    1,
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": 1389,
+   "rank": 14,
+   "tier": "S",
+   "sampleCount": 1041156,
+   "pickRate": 0.0043,
+   "winRate": 0.532,
+   "availableStages": [
+    2,
+    3,
+    4
+   ]
+  },
+  {
+   "id": 3262,
+   "rank": 15,
+   "tier": "S",
+   "sampleCount": 2057388,
+   "pickRate": 0.0086,
+   "winRate": 0.5303,
+   "availableStages": [
+    1,
+    2,
+    3,
+    4
+   ]
+  }
+ ]
+}
