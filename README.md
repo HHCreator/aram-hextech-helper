@@ -15,8 +15,8 @@
 
 | 步骤 | 内容 | 状态 |
 |---|---|---|
-| 1 | 数据层：读取 ARAMKit 的英雄 tier、英雄×海克斯数据，海克斯名称模糊匹配 | 进行中 |
-| 2 | 选人界面：通过 LCU 只读接口拿可选英雄，置顶小窗显示 tier | 未开始 |
+| 1 | 数据层：读取 ARAMKit 的英雄 tier、英雄×海克斯数据，海克斯名称模糊匹配 | 完成 |
+| 2 | 选人界面：通过 LCU 只读接口拿可选英雄，置顶小窗显示 tier | 进行中 |
 | 3 | 局内：Live Client API 拿当前英雄，截屏 OCR 识别海克斯，叠加显示评级 | 未开始 |
 | 4 | 打包成 exe，写使用说明，发给朋友试用 | 未开始 |
 
@@ -25,18 +25,36 @@
 需要 Python 3.11+。
 
 ```powershell
-python -m venv .venv
+py -m venv .venv
 .venv\Scripts\activate
 pip install -e ".[dev]"
 python -m pytest
 ```
 
-在还没有界面之前，可以用命令行检查数据：
+打开选人 tier 小窗（先启动英雄联盟客户端并登录）：
 
 ```powershell
-python -m aram_helper tiers --top 20          # 英雄 tier 排行（--high 用高分段）
-python -m aram_helper champ 亚索 --stage 1    # 亚索第一轮海克斯排行
-python -m aram_helper rate 亚索 弹跳蜜蜂 风语者的祝福 泰坦的坚夬   # 模拟三选一（允许错字）
+py -m aram_helper
+```
+
+小窗可以拖动，右键或点 × 退出。进入选人后会列出你的英雄、替补席和队友的英雄，按胜率排序：
+
+![选人小窗预览](docs/images/champ-select-preview.png)
+
+连不上客户端时，先用这条命令看看问题在哪：
+
+```powershell
+py -m aram_helper lcu
+```
+
+如果客户端装在不常见的位置，可以设置环境变量 `ARAM_HELPER_LOCKFILE` 指向客户端目录里的 `lockfile`。
+
+命令行查数据：
+
+```powershell
+py -m aram_helper tiers --top 20          # 英雄 tier 排行（--high 用高分段）
+py -m aram_helper champ 亚索 --stage 1    # 亚索第一轮海克斯排行
+py -m aram_helper rate 亚索 弹跳蜜蜂 风语者的祝福 泰坦的坚夬   # 模拟三选一（允许错字）
 ```
 
 数据只放在内存里，不往硬盘写文件；每次启动从 ARAMKit 重新下载，需要联网。

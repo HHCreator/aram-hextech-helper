@@ -9,13 +9,14 @@
 - **不碰游戏内存**：不读、不写游戏或客户端进程的内存，不注入 DLL，不挂钩（hook）任何函数。
 - **不需要管理员权限**：程序以普通用户运行。不使用需要管理员权限的全局键盘钩子库。
 - **不代替玩家操作**：不自动选英雄、不自动选海克斯、不模拟鼠标键盘输入。
-- **不向客户端发写请求**：对 LCU 和 Live Client API 只发 `GET`。
+- **不向客户端发写请求**：对 LCU 和 Live Client API 只发 `GET`。代码里的客户端类只有 `get` 方法，测试会检查它没有任何写方法。
 
 ## 只做的事
 
 | 信息 | 来源 | 方式 |
 |---|---|---|
-| 选人阶段的英雄 | LCU 本地接口（`/lol-champ-select/v1/session`） | 只读 HTTPS GET，凭据来自 `lockfile` 或客户端日志（只读） |
+| 选人阶段的英雄 | LCU 本地接口（`/lol-gameflow/v1/gameflow-phase`、`/lol-gameflow/v1/session`、`/lol-champ-select/v1/session`） | 只读 HTTPS GET；只取英雄 id 和队列 id，不读召唤师名字 |
+| LCU 连接信息 | 客户端目录里的 `lockfile`、客户端日志开头、`LeagueClientUx.exe` 的命令行 | 只读文件和进程信息；安装位置从注册表（只读）和常见目录查找 |
 | 局内当前英雄 | Live Client Data API（`https://127.0.0.1:2999`） | Riot 官方公开的只读接口 |
 | 屏幕上的海克斯 | 截取屏幕画面 + Windows 自带 OCR | 和截图软件一样，只读像素 |
 | 统计数据 | ARAMKit 公开 JSON | 普通 HTTPS 请求，只放在内存里 |
