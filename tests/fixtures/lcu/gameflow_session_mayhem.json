@@ -1,0 +1,5 @@
+{
+  "gameData": {"gameId": 7300000000, "queue": {"id": 2400, "gameMode": "KIWI", "type": "KIWI", "description": "海克斯大乱斗"}},
+  "map": {"gameMode": "KIWI", "id": 12},
+  "phase": "ChampSelect"
+}

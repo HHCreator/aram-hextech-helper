@@ -1,5 +1,7 @@
-"""命令行入口，用来在没有界面之前检查数据层。
+"""程序入口。
 
+    python -m aram_helper                  # 打开选人 tier 小窗（默认）
+    python -m aram_helper lcu              # 检查能不能连上英雄联盟客户端
     python -m aram_helper tiers [--high] [--top 20]
     python -m aram_helper champ 亚索 [--stage 1] [--top 10]
     python -m aram_helper rate 亚索 泰坦的坚决 大力 属性叠属性 [--stage 2]
@@ -75,11 +77,43 @@ def cmd_rate(client: AramKitClient, args: argparse.Namespace) -> None:
         print(f"{r.tier or '?':<2} {_pct(r.win_rate)}  [{r.augment.rarity_label}] {r.augment.name}{extra}{source}")
 
 
+def cmd_lcu(args: argparse.Namespace) -> int:
+    from aram_helper.game.champ_select import parse_queue, parse_session
+    from aram_helper.game.lcu import LcuClient, LcuError, find_credentials
+
+    creds = find_credentials()
+    if creds is None:
+        print("没找到英雄联盟客户端。请确认客户端已经启动并登录。")
+        print("如果装在不常见的位置，可以设置环境变量 ARAM_HELPER_LOCKFILE 指向客户端目录里的 lockfile。")
+        return 1
+    print(f"找到客户端：端口 {creds.port}，来源 {creds.source}")
+    client = LcuClient(creds)
+    try:
+        phase = client.gameflow_phase()
+        print(f"当前阶段：{phase}")
+        queue = parse_queue(client.gameflow_session())
+        if queue.queue_id:
+            print(f"队列：{queue.queue_id}（{queue.game_mode}）{'海克斯大乱斗' if queue.is_mayhem else ''}")
+        session = client.champ_select_session()
+        if session is not None:
+            state = parse_session(session)
+            print(f"我的英雄：{state.my_champion_id}  替补席：{list(state.bench_champion_ids)}  队友：{list(state.teammate_champion_ids)}")
+    except LcuError as exc:
+        print(f"连接失败：{exc}")
+        return 1
+    finally:
+        client.close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(prog="aram-helper", description="海克斯大乱斗助手（数据层调试）")
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    parser = argparse.ArgumentParser(prog="aram-helper", description="海克斯大乱斗助手")
+    sub = parser.add_subparsers(dest="cmd")
+
+    sub.add_parser("gui", help="打开选人 tier 小窗（默认）")
+    sub.add_parser("lcu", help="检查能不能连上英雄联盟客户端")
 
     p = sub.add_parser("tiers", help="英雄 tier 排行")
     p.add_argument("--high", action="store_true", help="用高分段数据")
@@ -96,6 +130,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--stage", type=int, choices=[1, 2, 3, 4])
 
     args = parser.parse_args(argv)
+    if args.cmd in (None, "gui"):
+        from aram_helper.ui.app import run
+
+        return run()
+    if args.cmd == "lcu":
+        return cmd_lcu(args)
+
     client = AramKitClient()
     try:
         {"tiers": cmd_tiers, "champ": cmd_champ, "rate": cmd_rate}[args.cmd](client, args)
