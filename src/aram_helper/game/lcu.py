@@ -96,6 +96,21 @@ def parse_command_line(text: str, source: str) -> LcuCredentials | None:
 # ---- 找安装目录 ----------------------------------------------------------
 
 
+def _exists(path: Path) -> bool:
+    """Path.exists() 碰到 BitLocker 锁住的盘、断开的网络盘会直接抛错，这里统一当作不存在。"""
+    try:
+        return path.exists()
+    except OSError:
+        return False
+
+
+def _mtime(path: Path) -> float:
+    try:
+        return path.stat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def _client_processes() -> Iterator[Any]:
     try:
         import psutil
@@ -150,7 +165,7 @@ def _dirs_from_drives() -> list[Path]:
     dirs = []
     for letter in string.ascii_uppercase:
         root = Path(f"{letter}:\\")
-        if not root.exists():
+        if not _exists(root):
             continue
         for sub in _INSTALL_SUBDIRS:
             dirs.append(root / sub)
@@ -196,7 +211,7 @@ def _log_files(dirs: Iterable[Path]) -> list[Path]:
             except OSError:
                 continue
     logs = list({str(p).lower(): p for p in logs}.values())
-    logs.sort(key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True)
+    logs.sort(key=_mtime, reverse=True)
     return logs
 
 
@@ -241,7 +256,7 @@ def find_credentials(extra_dirs: Iterable[Path] = ()) -> LcuCredentials | None:
         if creds and port_open(creds.port):
             return creds
 
-    for log in _log_files([d for d in dirs if d.exists()])[:8]:
+    for log in _log_files([d for d in dirs if _exists(d)])[:8]:
         creds = parse_command_line(_read_log_head(log), source=str(log))
         if creds and port_open(creds.port):
             return creds
