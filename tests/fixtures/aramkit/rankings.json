@@ -1,0 +1,148 @@
+{
+ "rows": [
+  {
+   "id": 157,
+   "rank": 1,
+   "tier": "S",
+   "sampleCount": 3775785,
+   "winRate": 0.5885,
+   "pickRate": 0.1176
+  },
+  {
+   "id": 4,
+   "rank": 2,
+   "tier": "S",
+   "sampleCount": 3922428,
+   "winRate": 0.5674,
+   "pickRate": 0.1221
+  },
+  {
+   "id": 114,
+   "rank": 3,
+   "tier": "S",
+   "sampleCount": 2453950,
+   "winRate": 0.5605,
+   "pickRate": 0.0764
+  },
+  {
+   "id": 10,
+   "rank": 4,
+   "tier": "S",
+   "sampleCount": 2049525,
+   "winRate": 0.5567,
+   "pickRate": 0.0638
+  },
+  {
+   "id": 200,
+   "rank": 5,
+   "tier": "S",
+   "sampleCount": 1560815,
+   "winRate": 0.555,
+   "pickRate": 0.0486
+  },
+  {
+   "id": 223,
+   "rank": 6,
+   "tier": "S",
+   "sampleCount": 4345351,
+   "winRate": 0.5532,
+   "pickRate": 0.1353
+  },
+  {
+   "id": 5,
+   "rank": 7,
+   "tier": "S",
+   "sampleCount": 3084200,
+   "winRate": 0.5519,
+   "pickRate": 0.096
+  },
+  {
+   "id": 887,
+   "rank": 8,
+   "tier": "S",
+   "sampleCount": 1513077,
+   "winRate": 0.5468,
+   "pickRate": 0.0471
+  },
+  {
+   "id": 37,
+   "rank": 9,
+   "tier": "S",
+   "sampleCount": 1491571,
+   "winRate": 0.5444,
+   "pickRate": 0.0464
+  },
+  {
+   "id": 526,
+   "rank": 10,
+   "tier": "S",
+   "sampleCount": 1056691,
+   "winRate": 0.5437,
+   "pickRate": 0.0329
+  },
+  {
+   "id": 78,
+   "rank": 11,
+   "tier": "S",
+   "sampleCount": 1081093,
+   "winRate": 0.5429,
+   "pickRate": 0.0337
+  },
+  {
+   "id": 25,
+   "rank": 12,
+   "tier": "S",
+   "sampleCount": 3256368,
+   "winRate": 0.5421,
+   "pickRate": 0.1014
+  },
+  {
+   "id": 412,
+   "rank": 36,
+   "tier": "A",
+   "sampleCount": 2415739,
+   "winRate": 0.5167,
+   "pickRate": 0.0752
+  },
+  {
+   "id": 89,
+   "rank": 51,
+   "tier": "A",
+   "sampleCount": 1439852,
+   "winRate": 0.5096,
+   "pickRate": 0.0448
+  },
+  {
+   "id": 86,
+   "rank": 164,
+   "tier": "C",
+   "sampleCount": 2026243,
+   "winRate": 0.4537,
+   "pickRate": 0.0631
+  },
+  {
+   "id": 22,
+   "rank": 171,
+   "tier": "D",
+   "sampleCount": 4661859,
+   "winRate": 0.4396,
+   "pickRate": 0.1452
+  },
+  {
+   "id": 84,
+   "rank": 172,
+   "tier": "D",
+   "sampleCount": 1211602,
+   "winRate": 0.4384,
+   "pickRate": 0.0377
+  },
+  {
+   "id": 7,
+   "rank": 173,
+   "tier": "D",
+   "sampleCount": 1069785,
+   "winRate": 0.4365,
+   "pickRate": 0.0333
+  }
+ ]
+}

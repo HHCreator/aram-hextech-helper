@@ -1,0 +1,128 @@
+{
+ "4": {
+  "slug": "twistedfate",
+  "riotId": "TwistedFate",
+  "icon": "assets/champion/4-6f3d7d0f980b.webp",
+  "name": "卡牌大师",
+  "title": "崔斯特"
+ },
+ "5": {
+  "slug": "xinzhao",
+  "riotId": "XinZhao",
+  "icon": "assets/champion/5-2d48c443d008.webp",
+  "name": "德邦总管",
+  "title": "赵信"
+ },
+ "7": {
+  "slug": "leblanc",
+  "riotId": "Leblanc",
+  "icon": "assets/champion/7-65456324d05a.webp",
+  "name": "诡术妖姬",
+  "title": "乐芙兰"
+ },
+ "10": {
+  "slug": "kayle",
+  "riotId": "Kayle",
+  "icon": "assets/champion/10-7e5c38815189.webp",
+  "name": "正义天使",
+  "title": "凯尔"
+ },
+ "22": {
+  "slug": "ashe",
+  "riotId": "Ashe",
+  "icon": "assets/champion/22-4195f3b66fb9.webp",
+  "name": "寒冰射手",
+  "title": "艾希"
+ },
+ "25": {
+  "slug": "morgana",
+  "riotId": "Morgana",
+  "icon": "assets/champion/25-6e081bba5b34.webp",
+  "name": "堕落天使",
+  "title": "莫甘娜"
+ },
+ "37": {
+  "slug": "sona",
+  "riotId": "Sona",
+  "icon": "assets/champion/37-b296344115f3.webp",
+  "name": "琴瑟仙女",
+  "title": "娑娜"
+ },
+ "78": {
+  "slug": "poppy",
+  "riotId": "Poppy",
+  "icon": "assets/champion/78-4277a5d5f0e8.webp",
+  "name": "圣锤之毅",
+  "title": "波比"
+ },
+ "84": {
+  "slug": "akali",
+  "riotId": "Akali",
+  "icon": "assets/champion/84-d4104ff8d79c.webp",
+  "name": "离群之刺",
+  "title": "阿卡丽"
+ },
+ "86": {
+  "slug": "garen",
+  "riotId": "Garen",
+  "icon": "assets/champion/86-b9a5e5dd0854.webp",
+  "name": "德玛西亚之力",
+  "title": "盖伦"
+ },
+ "89": {
+  "slug": "leona",
+  "riotId": "Leona",
+  "icon": "assets/champion/89-e545932beba0.webp",
+  "name": "曙光女神",
+  "title": "蕾欧娜"
+ },
+ "114": {
+  "slug": "fiora",
+  "riotId": "Fiora",
+  "icon": "assets/champion/114-f7e51288180c.webp",
+  "name": "无双剑姬",
+  "title": "菲奥娜"
+ },
+ "157": {
+  "slug": "yasuo",
+  "riotId": "Yasuo",
+  "icon": "assets/champion/157-617df344cd83.webp",
+  "name": "疾风剑豪",
+  "title": "亚索"
+ },
+ "200": {
+  "slug": "belveth",
+  "riotId": "Belveth",
+  "icon": "assets/champion/200-bbce62a4204e.webp",
+  "name": "虚空女皇",
+  "title": "卑尔维斯"
+ },
+ "223": {
+  "slug": "tahmkench",
+  "riotId": "TahmKench",
+  "icon": "assets/champion/223-0409bb8a3b32.webp",
+  "name": "河流之王",
+  "title": "塔姆"
+ },
+ "412": {
+  "slug": "thresh",
+  "riotId": "Thresh",
+  "icon": "assets/champion/412-f78544ca9d9b.webp",
+  "name": "魂锁典狱长",
+  "title": "锤石"
+ },
+ "526": {
+  "slug": "rell",
+  "riotId": "Rell",
+  "icon": "assets/champion/526-cab0ff6ea204.webp",
+  "name": "镕铁少女",
+  "title": "芮尔"
+ },
+ "887": {
+  "slug": "gwen",
+  "riotId": "Gwen",
+  "icon": "assets/champion/887-52f020b016e8.webp",
+  "name": "灵罗娃娃",
+  "title": "格温"
+ }
+}

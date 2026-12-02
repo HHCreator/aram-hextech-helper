@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+import pytest
+
+from aram_helper.data import AugmentIndex, normalize_name
+from aram_helper.data.models import AugmentInfo
+
+from conftest import load
+
+
+@pytest.fixture(scope="module")
+def index() -> AugmentIndex:
+    raw = load("augments")
+    return AugmentIndex(
+        AugmentInfo(id=int(k), name=v["name"], rarity=v["rarity"], slug=v["slug"], icon=v["icon"])
+        for k, v in raw.items()
+    )
+
+
+def test_normalize_drops_punctuation_and_width():
+    assert normalize_name(" 升级：献祭 ") == "升级献祭"
+    assert normalize_name("回力ＯＫ镖") == "回力ok镖"
+    assert normalize_name("鼓声暴起 低音轰鸣") == "鼓声暴起低音轰鸣"
+
+
+def test_index_keeps_every_augment(index):
+    assert len(index) == 240
+
+
+def test_names_differing_only_by_punctuation(index):
+    # 16.23 里「罪恶快感」(1322) 和「罪恶快感！」(3004) 是两张不同的卡
+    plain = index.match("罪恶快感")
+    bang = index.match("罪恶快感！")
+    assert plain.augment.id == 1322 and bang.augment.id == 3004
+    assert plain.ambiguous and bang.ambiguous
+    assert {c.id for c in plain.candidates} == {1322, 3004}
+    assert not index.match("泰坦的坚决").ambiguous
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("泰坦的坚决", "泰坦的坚决"),
+        ("升级献祭", "升级：献祭"),          # OCR 漏掉冒号
+        ("升级:献祭", "升级：献祭"),         # 半角冒号
+        ("鼓声暴起低音轰鸣", "鼓声暴起 低音轰鸣"),
+        ("泰坦的坚夬", "泰坦的坚决"),        # 一个错字
+        ("属性叠属性！", "属性叠属性！"),     # 互相包含的名称要精确区分
+        ("属性叠属性叠属性", "属性叠属性叠属性！"),
+        ("属性", "属性！"),
+        ("大力", "大力"),
+    ],
+)
+def test_match(index, text, expected):
+    m = index.match(text)
+    assert m is not None
+    assert m.augment.name == expected
+
+
+def test_exact_match_scores_one(index):
+    assert index.match("升级：献祭").score == 1.0
+
+
+def test_garbage_does_not_match(index):
+    assert index.match("确定") is None
+    assert index.match("") is None
+    assert index.match("！！！") is None

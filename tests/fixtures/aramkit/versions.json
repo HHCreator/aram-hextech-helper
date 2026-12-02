@@ -1,0 +1,32 @@
+{
+ "latest": "16.23",
+ "versions": [
+  {
+   "version": "16.23",
+   "dataPath": "data/16.23-20261129-453b245400d8",
+   "resourcePath": "resources/16.23-03419d3e6fdf",
+   "dataDate": "2026-11-29",
+   "buildTimeUnixMs": 1796033270670,
+   "allMatches": 32115725,
+   "highMatches": 8028931
+  },
+  {
+   "version": "16.22",
+   "dataPath": "data/16.22-20261115-1574a0cb06d7",
+   "resourcePath": "resources/16.22-8a495cc12b20",
+   "dataDate": "2026-11-15",
+   "buildTimeUnixMs": 1794740590134,
+   "allMatches": 43491990,
+   "highMatches": 10872998
+  },
+  {
+   "version": "16.21",
+   "dataPath": "data/16.21-20261102-c9fac5df0262",
+   "resourcePath": "resources/16.21-32001640c0a4",
+   "dataDate": "2026-11-02",
+   "buildTimeUnixMs": 1793648497673,
+   "allMatches": 47801500,
+   "highMatches": 11950375
+  }
+ ]
+}

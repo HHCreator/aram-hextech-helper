@@ -1,0 +1,112 @@
+"""命令行入口，用来在没有界面之前检查数据层。
+
+    python -m aram_helper tiers [--high] [--top 20]
+    python -m aram_helper champ 亚索 [--stage 1] [--top 10]
+    python -m aram_helper rate 亚索 泰坦的坚决 大力 属性叠属性 [--stage 2]
+
+英雄可以填中文名、称号、英文 slug 或数字 id；海克斯名称允许有错字，
+会像 OCR 结果一样做模糊匹配。
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from aram_helper.data import AramKitClient, AramKitError, AugmentIndex
+from aram_helper.data.models import ChampionInfo
+from aram_helper.paths import cache_dir
+
+
+def _pct(value: float | None) -> str:
+    return "  -   " if value is None else f"{value * 100:5.1f}%"
+
+
+def _find_champion(client: AramKitClient, query: str) -> ChampionInfo:
+    champions = client.champions()
+    if query.isdigit() and int(query) in champions:
+        return champions[int(query)]
+    q = query.strip().lower()
+    for info in champions.values():
+        if q in (info.name.lower(), info.title.lower(), info.slug.lower(), info.riot_id.lower()):
+            return info
+    raise SystemExit(f"找不到英雄：{query}")
+
+
+def cmd_tiers(client: AramKitClient, args: argparse.Namespace) -> None:
+    dataset = "high" if args.high else "all"
+    tiers = client.champion_tiers(dataset)
+    v = client.version()
+    print(f"ARAMKit {v.version}（{v.data_date}）{'高分段' if args.high else '全分段'}，共 {len(tiers)} 个英雄")
+    for t in tiers[: args.top]:
+        print(f"{t.rank:>4}  {t.tier:<2} {_pct(t.win_rate)}  {t.champion.title} {t.champion.name}")
+
+
+def cmd_champ(client: AramKitClient, args: argparse.Namespace) -> None:
+    champ = _find_champion(client, args.champion)
+    catalog = client.augments()
+    data = client.champion_augments(champ.id, stage=args.stage)
+    stage = f"第 {data.stage} 轮" if data.stage else "全部轮次"
+    print(f"{champ.title} {champ.name}  tier {data.champion_tier}  胜率 {_pct(data.champion_win_rate)}  （{stage}）")
+    rows = sorted(data.stats.values(), key=lambda s: s.rank)[: args.top]
+    for s in rows:
+        info = catalog.get(s.augment_id)
+        name = info.name if info else str(s.augment_id)
+        rarity = info.rarity_label if info else ""
+        flag = " 样本少" if s.low_sample else ""
+        print(f"{s.rank:>4}  {s.tier:<2} {_pct(s.win_rate)}  [{rarity}] {name}{flag}")
+
+
+def cmd_rate(client: AramKitClient, args: argparse.Namespace) -> None:
+    champ = _find_champion(client, args.champion)
+    index = AugmentIndex(client.augments().values())
+    ids = []
+    for text in args.augments:
+        match = index.match(text)
+        if match is None:
+            print(f"认不出海克斯：{text}")
+            continue
+        if match.score < 1:
+            print(f"「{text}」按「{match.augment.name}」处理（相似度 {match.score:.2f}）")
+        ids.append(match.augment.id)
+    for r in client.rate_augments(champ.id, ids, stage=args.stage):
+        delta = r.win_rate_delta
+        extra = f"  比平均 {delta * 100:+.1f}%" if delta is not None else ""
+        source = {"champion": "", "global": "  （该英雄无数据，用通用数据）", "none": "  （无数据）"}[r.source]
+        print(f"{r.tier or '?':<2} {_pct(r.win_rate)}  [{r.augment.rarity_label}] {r.augment.name}{extra}{source}")
+
+
+def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(prog="aram-helper", description="海克斯大乱斗助手（数据层调试）")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("tiers", help="英雄 tier 排行")
+    p.add_argument("--high", action="store_true", help="用高分段数据")
+    p.add_argument("--top", type=int, default=30)
+
+    p = sub.add_parser("champ", help="某英雄的海克斯排行")
+    p.add_argument("champion")
+    p.add_argument("--stage", type=int, choices=[1, 2, 3, 4])
+    p.add_argument("--top", type=int, default=15)
+
+    p = sub.add_parser("rate", help="给几张海克斯打分（模拟选择界面）")
+    p.add_argument("champion")
+    p.add_argument("augments", nargs="+")
+    p.add_argument("--stage", type=int, choices=[1, 2, 3, 4])
+
+    args = parser.parse_args(argv)
+    client = AramKitClient(cache_dir=cache_dir())
+    try:
+        {"tiers": cmd_tiers, "champ": cmd_champ, "rate": cmd_rate}[args.cmd](client, args)
+    except AramKitError as exc:
+        print(f"取数失败：{exc}", file=sys.stderr)
+        return 1
+    finally:
+        client.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
