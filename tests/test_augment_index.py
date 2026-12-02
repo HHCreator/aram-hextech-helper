@@ -61,6 +61,16 @@ def test_exact_match_scores_one(index):
     assert index.match("升级：献祭").score == 1.0
 
 
+@pytest.mark.parametrize("text", ["伤害", "防御", "升级", "治疗", "物理伤害。", "法术强度。", "在离开基地", "0250-250%"])
+def test_card_ui_words_do_not_match(index, text):
+    # 海克斯卡片上的标签和描述文字（来自真实截图的 OCR 结果）
+    assert index.match(text) is None
+
+
+def test_ocr_dropped_first_char(index):
+    assert index.match("明使者的坚决").augment.name == "黎明使者的坚决"
+
+
 def test_garbage_does_not_match(index):
     assert index.match("确定") is None
     assert index.match("") is None

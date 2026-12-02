@@ -60,6 +60,8 @@ class ChampSelectWatcher:
         self._clock = clock
         self._lcu: LcuClient | None = None
         self._last_discovery = float("-inf")
+        # 最近一次选人时自己的英雄，对局中识别海克斯要用
+        self.last_my_champion_id = 0
 
     def _connect(self) -> LcuClient | None:
         if self._lcu is not None:
@@ -99,6 +101,8 @@ class ChampSelectWatcher:
         if session is None:
             return Snapshot(True, phase, "正在进入选人", queue=queue)
         state = parse_session(session)
+        if state.my_champion_id:
+            self.last_my_champion_id = state.my_champion_id
         try:
             tiers = self._aramkit.champion_tier_map()
             version = self._aramkit.version().version

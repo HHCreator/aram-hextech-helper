@@ -22,6 +22,9 @@ from aram_helper.data.models import AugmentInfo
 _DROP = set(" \t\r\n　:：·・!！?？,，.。、-—–_'\"“”‘’()（）[]【】「」")
 
 DEFAULT_MIN_SCORE = 0.6
+# 两个字以内的文字只接受完全一致：界面上的「伤害」「防御」「升级」这类短词
+# 和很多海克斯名称只差一两个字，模糊匹配会误认。
+EXACT_ONLY_MAX_LEN = 2
 
 
 def normalize_name(text: str) -> str:
@@ -74,6 +77,8 @@ class AugmentIndex:
             return None
         if key in self._by_norm:
             return self._resolve(key, text, 1.0)
+        if len(key) <= EXACT_ONLY_MAX_LEN:
+            return None
         best: tuple[float, int, str] | None = None
         for norm in self._by_norm:
             score = SequenceMatcher(None, key, norm, autojunk=False).ratio()
