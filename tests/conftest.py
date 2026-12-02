@@ -1,6 +1,7 @@
 """测试用假 ARAMKit：从 tests/fixtures/aramkit 里的真实数据片段提供响应。
 
 这些片段于 2026-12-02 取自 data.aramkit.cn（16.23 版本），已裁剪字段。
+augments_en-US / augments_zh-TW 只保留了名称。
 """
 
 from __future__ import annotations
@@ -32,6 +33,8 @@ class FakeAramKit:
             f"/{data}/stats/all/augment-rankings.json": load("augmentRankings"),
             f"/{res}/zh-CN/resources/champions.json": load("champions"),
             f"/{res}/zh-CN/resources/augments.json": load("augments"),
+            f"/{res}/en-US/resources/augments.json": load("augments_en-US"),
+            f"/{res}/zh-TW/resources/augments.json": load("augments_zh-TW"),
         }
         self.requests: list[str] = []
         self.offline = False

@@ -1,6 +1,7 @@
 """选人阶段的置顶小窗：显示这局能拿到的英雄和各自的 tier。
 
-独立的普通窗口，不嵌入、不改动客户端；可以拖动，右键菜单退出。
+独立的小窗口，不嵌入、不改动客户端；可以拖动。进入选人时自动出现、离开选人自动收起，
+点 × 只收起这一次，右键菜单可以打开主窗口或退出。
 """
 
 from __future__ import annotations
@@ -46,10 +47,14 @@ QLabel { color: #e8ebf2; font-family: "Microsoft YaHei UI", "Microsoft YaHei", s
 
 class TierWindow(QWidget):
     quit_requested = Signal()
+    hide_requested = Signal()
+    open_main_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        # 弹出来时不抢客户端的焦点
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setWindowTitle("海克斯大乱斗助手")
         self.setStyleSheet(STYLE)
         self._drag_from: QPoint | None = None
@@ -71,7 +76,8 @@ class TierWindow(QWidget):
         close.setObjectName("close")
         close.setFixedSize(20, 20)
         close.setCursor(Qt.CursorShape.PointingHandCursor)
-        close.clicked.connect(self.quit_requested.emit)
+        close.setToolTip("收起小窗（下次选人还会出现）")
+        close.clicked.connect(self.hide_requested.emit)
         header.addWidget(title)
         header.addStretch(1)
         header.addWidget(close)
@@ -160,7 +166,12 @@ class TierWindow(QWidget):
 
     def contextMenuEvent(self, event) -> None:
         menu = QMenu(self)
-        quit_action = QAction("退出", menu)
-        quit_action.triggered.connect(self.quit_requested.emit)
-        menu.addAction(quit_action)
+        for text, signal in (
+            ("打开主窗口", self.open_main_requested),
+            ("收起小窗", self.hide_requested),
+            ("退出", self.quit_requested),
+        ):
+            action = QAction(text, menu)
+            action.triggered.connect(signal.emit)
+            menu.addAction(action)
         menu.exec(event.globalPos())

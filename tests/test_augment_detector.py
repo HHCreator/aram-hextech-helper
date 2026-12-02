@@ -82,3 +82,61 @@ def test_same_augment_read_twice_kept_once(index):
 
 def test_nothing_on_screen(index):
     assert detect_cards([line("在离开基地", 0.85, 0.42)], index, BAND_HEIGHT) == []
+
+
+@pytest.fixture(scope="module")
+def english():
+    raw = load("augments")
+    catalog = {
+        int(k): AugmentInfo(id=int(k), name=v["name"], rarity=v["rarity"], slug=v["slug"], icon=v["icon"])
+        for k, v in raw.items()
+    }
+    extra = [(row["name"], catalog[int(k)]) for k, row in load("augments_en-US").items()]
+    return AugmentIndex(catalog.values(), extra)
+
+
+def ids(cards):
+    return [c.match.augment.id for c in cards]
+
+
+def test_english_titles(english):
+    lines = [
+        line("Bouncing Bees", 0.30, 0.391, w=0.08),
+        line("Phenomenal Evil", 0.48, 0.391, w=0.09),
+        line("Marksmage", 0.66, 0.391, w=0.06),
+    ]
+    assert ids(detect_cards(lines, english, BAND_HEIGHT)) == [3048, 1390, 1129]
+
+
+def test_title_wrapped_onto_two_lines(english):
+    lines = [
+        line("Courage of the", 0.30, 0.385, w=0.08),
+        line("Colossus", 0.305, 0.407, w=0.05),
+        line("Stats on Stats on", 0.48, 0.385, w=0.09),
+        line("Stats!", 0.495, 0.407, w=0.03),
+        line("Goliath", 0.66, 0.385, w=0.05),
+    ]
+    cards = detect_cards(lines, english, BAND_HEIGHT)
+    assert ids(cards) == [1018, 1402, 1041]
+    # 两行拼起来的卡，位置是两行合起来的范围
+    assert cards[0].line.h > line("x", 0, 0).h
+
+
+def test_description_below_title_is_not_joined_into_it(english):
+    lines = [
+        line("Goliath", 0.30, 0.385, w=0.05),
+        line("Gain 35% size and", 0.30, 0.407, w=0.09, h=0.015),
+        line("Firebrand", 0.48, 0.385, w=0.05),
+    ]
+    assert ids(detect_cards(lines, english, BAND_HEIGHT)) == [1041, 1036]
+
+
+def test_second_half_of_wrapped_title_is_not_its_own_card(english):
+    # 「Stats!」本身也是一个海克斯，但这里它是「Stats on Stats on」折下来的后半截
+    lines = [
+        line("Stats on Stats on", 0.30, 0.385, w=0.09),
+        line("Stats!", 0.315, 0.407, w=0.03),
+        line("Goliath", 0.48, 0.385, w=0.05),
+        line("Stats!", 0.66, 0.385, w=0.03),
+    ]
+    assert ids(detect_cards(lines, english, BAND_HEIGHT)) == [1402, 1041, 1404]

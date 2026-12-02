@@ -1,0 +1,67 @@
+name: Build Windows app
+
+# 每次推送和 PR 都打包一次，并在 Windows 上运行 exe 自检；
+# 推送 v 开头的标签（例如 v0.2.0）时，另外发布到 GitHub Releases。
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ".[build]"
+      - name: Build exe
+        run: python -m PyInstaller packaging/AramHexHelper.spec --noconfirm
+      - name: Self-test the exe
+        shell: pwsh
+        run: |
+          $env:ARAM_HELPER_SELFTEST_REPORT = "$PWD\selftest.txt"
+          $p = Start-Process -FilePath "dist\AramHexHelper\AramHexHelper.exe" -ArgumentList "--self-test" -Wait -PassThru
+          if (Test-Path selftest.txt) { Get-Content selftest.txt -Encoding utf8 }
+          if ($p.ExitCode -ne 0) { throw "exe self-test failed with exit code $($p.ExitCode)" }
+          $size = (Get-ChildItem dist\AramHexHelper -Recurse | Measure-Object Length -Sum).Sum / 1MB
+          "Bundle size: {0:N0} MB" -f $size
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AramHexHelper-win64
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: AramHexHelper-win64
+          path: dist
+      - name: Zip
+        run: cd dist && zip -qr "../AramHexHelper-${GITHUB_REF_NAME}-win64.zip" AramHexHelper
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip="AramHexHelper-${GITHUB_REF_NAME}-win64.zip"
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$zip" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$GITHUB_REF_NAME" "$zip" --repo "$GITHUB_REPOSITORY" \
+              --title "海克斯大乱斗助手 $GITHUB_REF_NAME" --generate-notes
+          fi

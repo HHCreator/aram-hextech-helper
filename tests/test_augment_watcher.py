@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from PIL import Image
 
 from aram_helper.game.augment_watcher import HOLD_S, AugmentWatcher
 from aram_helper.vision.augment_detector import TITLE_BAND
@@ -14,10 +15,11 @@ BAND = GAME.sub(*TITLE_BAND)
 class FakeGrabber:
     def __init__(self):
         self.grabbed = []
+        self.color = (90, 80, 120)
 
     def grab(self, rect):
         self.grabbed.append(rect)
-        return object()
+        return Image.new("RGB", (32, 8), self.color)
 
     def close(self):
         pass
@@ -130,3 +132,50 @@ def test_ocr_unavailable_reported_once(env):
     assert "没有中文 OCR" in watcher.poll(157).note
     watcher.poll(157)
     assert len(calls) == 1
+
+
+# ---- 游戏语言、诊断信息 -----------------------------------------------------
+
+
+def test_english_game_matches_english_titles(env):
+    state, engine, grabber, build = env
+    engine.lines = [title("Bouncing Bees", 0.3), title("Windspeaker's Blessing", 0.5), title("Get Excited!", 0.7)]
+    snap = build().poll(champion_hint=157, locale="en_US")
+    assert [c.rating.augment.id for c in snap.cards] == [3048, 1095, 1322]
+    assert snap.champion_name == "亚索"
+    assert snap.ocr_lines == ("Bouncing Bees", "Windspeaker's Blessing", "Get Excited!")
+
+
+def test_unknown_language_tries_english_and_traditional(env, fake):
+    state, engine, grabber, build = env
+    engine.lines = [title("Bouncing Bees", 0.3), title("風語者的祝福", 0.5)]
+    snap = build().poll(champion_hint=157, locale="")
+    assert [c.rating.augment.id for c in snap.cards] == [3048, 1095]
+
+
+def test_simplified_chinese_game_does_not_download_other_names(env, fake):
+    state, engine, grabber, build = env
+    engine.lines = [title("弹跳蜜蜂", 0.3), title("风语者的祝福", 0.5)]
+    assert build().poll(champion_hint=157, locale="zh_CN").visible
+    assert not any("/en-US/" in p or "/zh-TW/" in p for p in fake.requests)
+
+
+def test_unreadable_language_is_explained(env):
+    state, engine, grabber, build = env
+    snap = build().poll(champion_hint=157, locale="ko_KR")
+    assert "韩文" in snap.note and grabber.grabbed == []
+
+
+def test_black_capture_is_explained(env):
+    state, engine, grabber, build = env
+    grabber.color = (0, 0, 0)
+    engine.lines = [title("弹跳蜜蜂", 0.3), title("风语者的祝福", 0.5)]
+    snap = build().poll(champion_hint=157)
+    assert not snap.visible and "黑" in snap.note
+
+
+def test_ocr_text_reported_even_without_cards(env):
+    state, engine, grabber, build = env
+    engine.lines = [title("Some random text", 0.3)]
+    snap = build().poll(champion_hint=157, locale="en_US")
+    assert not snap.visible and snap.ocr_lines == ("Some random text",) and snap.note == ""

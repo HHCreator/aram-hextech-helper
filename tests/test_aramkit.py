@@ -111,3 +111,26 @@ def test_versions_rechecked_after_ttl(fake):
 def test_missing_champion_detail_raises(fake):
     with pytest.raises(AramKitError):
         fake.client().champion_augments(999999)
+
+
+def test_name_locale_mapping():
+    from aram_helper.data import name_locale_for
+
+    assert name_locale_for("en_US") == "en-US"
+    assert name_locale_for("en_GB") == "en-US"
+    assert name_locale_for("zh_CN") == "zh-CN"
+    assert name_locale_for("zh_TW") == "zh-TW"
+    assert name_locale_for("zh_MY") == "zh-CN"
+    assert name_locale_for("ko_KR") == "ko-KR"
+    assert name_locale_for("pt_BR") == "pt-BR"
+    assert name_locale_for("de_DE") is None
+    assert name_locale_for("") is None
+
+
+def test_augment_names_in_other_language(fake):
+    client = fake.client()
+    assert client.augment_names("en-US")[1001] == "Titan's Resolve"
+    assert client.augment_names("zh-TW")[1001] == "泰坦的決意"
+    assert client.augment_names("zh-CN")[1001] == "泰坦的坚决"
+    with pytest.raises(AramKitError):
+        client.augment_names("de-DE")

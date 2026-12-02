@@ -1,0 +1,260 @@
+"""主窗口：在任务栏里显示，看各环节的状态、开关小窗、复制诊断信息。
+
+最小化或点关闭都会收进托盘，程序继续在后台运行；从托盘菜单“退出”才真正关掉。
+"""
+
+from __future__ import annotations
+
+import platform
+import time
+
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtGui import QCloseEvent, QGuiApplication
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from aram_helper import __version__
+from aram_helper.data import name_locale_for
+from aram_helper.game.augment_watcher import LOCALE_LABEL, AugmentSnapshot
+from aram_helper.game.watcher import Snapshot
+from aram_helper.ui.icon import app_icon
+
+IN_GAME_PHASES = ("InProgress",)
+MAX_LOG_LINES = 500
+MAX_OCR_TEXT = 240
+
+STYLE = """
+QWidget { font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; font-size: 13px; }
+#appTitle { font-size: 18px; font-weight: bold; }
+#version { color: #7a8194; }
+QGroupBox { font-weight: bold; margin-top: 8px; }
+QGroupBox QLabel, QGroupBox QCheckBox { font-weight: normal; }
+#fieldName { color: #7a8194; }
+#ok { color: #1f9d55; }
+#warn { color: #c77700; }
+QPlainTextEdit { font-family: Consolas, "Microsoft YaHei UI", monospace; font-size: 12px; }
+"""
+
+
+def locale_text(locale: str) -> str:
+    if not locale:
+        return "未知"
+    name_locale = name_locale_for(locale)
+    label = LOCALE_LABEL.get(name_locale or "", "不支持")
+    return f"{label}（{locale}）"
+
+
+class MainWindow(QWidget):
+    tier_option_changed = Signal(bool)
+    overlay_option_changed = Signal(bool)
+    quit_requested = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWindowTitle("海克斯大乱斗助手")
+        self.setWindowIcon(app_icon())
+        self.setStyleSheet(STYLE)
+        self.tray_available = False   # 由主程序设置：没有托盘时，关窗口就是退出
+        self._hint_shown = False
+        self.on_hidden_to_tray = lambda: None
+
+        self._phase = ""
+        self._data_version = ""
+        self._my_champion = ""
+        self._last_ocr = ""
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(10)
+
+        header = QHBoxLayout()
+        logo = QLabel()
+        logo.setPixmap(app_icon().pixmap(40, 40))
+        title = QLabel("海克斯大乱斗助手")
+        title.setObjectName("appTitle")
+        version = QLabel(f"v{__version__}")
+        version.setObjectName("version")
+        header.addWidget(logo)
+        header.addWidget(title)
+        header.addWidget(version, 0, Qt.AlignmentFlag.AlignBottom)
+        header.addStretch(1)
+        root.addLayout(header)
+
+        status_box = QGroupBox("当前状态")
+        form = QFormLayout(status_box)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(6)
+        self._fields: dict[str, QLabel] = {}
+        for key, label in (
+            ("client", "客户端"),
+            ("phase", "阶段"),
+            ("locale", "游戏语言"),
+            ("champion", "我的英雄"),
+            ("augments", "海克斯识别"),
+            ("ocr", "识别到的文字"),
+            ("data", "数据"),
+        ):
+            name = QLabel(label)
+            name.setObjectName("fieldName")
+            value = QLabel("-")
+            value.setWordWrap(True)
+            value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            form.addRow(name, value)
+            self._fields[key] = value
+        root.addWidget(status_box)
+
+        options = QGroupBox("小窗")
+        opt_layout = QVBoxLayout(options)
+        self._tier_check = QCheckBox("选人时显示英雄强度小窗")
+        self._overlay_check = QCheckBox("对局中在海克斯卡片上显示评级（游戏需要无边框模式）")
+        self._tier_check.setChecked(True)
+        self._overlay_check.setChecked(True)
+        self._tier_check.toggled.connect(self.tier_option_changed.emit)
+        self._overlay_check.toggled.connect(self.overlay_option_changed.emit)
+        opt_layout.addWidget(self._tier_check)
+        opt_layout.addWidget(self._overlay_check)
+        root.addWidget(options)
+
+        log_box = QGroupBox("运行记录")
+        log_layout = QVBoxLayout(log_box)
+        self._log = QPlainTextEdit()
+        self._log.setReadOnly(True)
+        self._log.setMaximumBlockCount(MAX_LOG_LINES)
+        self._log.setMinimumHeight(140)
+        log_layout.addWidget(self._log)
+        root.addWidget(log_box, 1)
+
+        buttons = QHBoxLayout()
+        self._copy = QPushButton("复制诊断信息")
+        self._copy.setToolTip("把上面的状态和运行记录复制到剪贴板，出问题时可以直接粘贴发出去")
+        self._copy.clicked.connect(self._copy_diagnostics)
+        to_tray = QPushButton("收到托盘")
+        to_tray.clicked.connect(self.hide_to_tray)
+        quit_button = QPushButton("退出")
+        quit_button.clicked.connect(self.quit_requested.emit)
+        buttons.addWidget(self._copy)
+        buttons.addStretch(1)
+        buttons.addWidget(to_tray)
+        buttons.addWidget(quit_button)
+        root.addLayout(buttons)
+
+        self.resize(540, 640)
+
+    # ---- 选项 -----------------------------------------------------------
+
+    def set_options(self, show_tier: bool, show_overlay: bool) -> None:
+        for box, value in ((self._tier_check, show_tier), (self._overlay_check, show_overlay)):
+            box.blockSignals(True)
+            box.setChecked(value)
+            box.blockSignals(False)
+
+    # ---- 状态 -----------------------------------------------------------
+
+    def _set(self, key: str, text: str, style: str = "") -> None:
+        label = self._fields[key]
+        label.setText(text or "-")
+        if label.objectName() != style:
+            label.setObjectName(style)
+            label.style().unpolish(label)
+            label.style().polish(label)
+
+    def show_snapshot(self, snap: Snapshot) -> None:
+        self._phase = snap.phase
+        if snap.connected:
+            self._set("client", "已连接", "ok")
+            self._set("phase", snap.status)
+        else:
+            self._set("client", snap.status, "warn")
+            self._set("phase", "-")
+        self._set("locale", locale_text(snap.locale))
+        mine = next((row for row in snap.rows if row.source == "mine"), None)
+        if mine is not None:
+            self._my_champion = mine.name
+        if snap.in_champ_select:
+            self._set("champion", self._my_champion)
+        if snap.data_version:
+            self._data_version = snap.data_version
+        self._set("data", f"ARAMKit {self._data_version}" if self._data_version else "-")
+
+    def show_augments(self, aug: AugmentSnapshot | None) -> None:
+        if self._phase not in IN_GAME_PHASES or aug is None:
+            self._set("augments", "进入对局后自动识别")
+            return
+        if aug.champion_name:
+            self._set("champion", aug.champion_name)
+        if aug.visible:
+            names = "、".join(card.rating.augment.name for card in aug.cards)
+            self._set("augments", f"已认出 {len(aug.cards)} 张：{names}", "ok")
+        elif aug.note:
+            self._set("augments", aug.note, "warn")
+        else:
+            self._set("augments", "等待海克斯选择界面")
+        if aug.ocr_lines:
+            text = " | ".join(aug.ocr_lines)
+            if len(text) > MAX_OCR_TEXT:
+                text = text[:MAX_OCR_TEXT] + "…"
+            self._last_ocr = f"{time.strftime('%H:%M:%S')}  {text}"
+            self._set("ocr", self._last_ocr)
+
+    def append_log(self, line: str) -> None:
+        self._log.appendPlainText(line)
+
+    # ---- 诊断信息 -------------------------------------------------------
+
+    def diagnostics_text(self) -> str:
+        lines = [f"海克斯大乱斗助手 v{__version__}", f"系统：{platform.platform()}，Python {platform.python_version()}"]
+        for screen in QGuiApplication.screens():
+            size = screen.size()
+            ratio = screen.devicePixelRatio()
+            lines.append(f"屏幕：{round(size.width() * ratio)}x{round(size.height() * ratio)}，缩放 {ratio * 100:.0f}%")
+        names = {"client": "客户端", "phase": "阶段", "locale": "游戏语言", "champion": "我的英雄",
+                 "augments": "海克斯识别", "ocr": "识别到的文字", "data": "数据"}
+        lines += [f"{label}：{self._fields[key].text()}" for key, label in names.items()]
+        lines.append("—— 运行记录 ——")
+        lines.append(self._log.toPlainText())
+        return "\n".join(lines)
+
+    def _copy_diagnostics(self) -> None:
+        QGuiApplication.clipboard().setText(self.diagnostics_text())
+        self._copy.setText("已复制 ✓")
+        QTimer.singleShot(1500, lambda: self._copy.setText("复制诊断信息"))
+
+    # ---- 托盘 -----------------------------------------------------------
+
+    def show_normal(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def hide_to_tray(self) -> None:
+        if not self.tray_available:
+            self.showMinimized()
+            return
+        self.hide()
+        if not self._hint_shown:
+            self._hint_shown = True
+            self.on_hidden_to_tray()
+
+    def changeEvent(self, event: QEvent) -> None:
+        if event.type() == QEvent.Type.WindowStateChange and self.isMinimized() and self.tray_available:
+            # 等最小化动画结束再藏起来，任务栏上就不留按钮了
+            QTimer.singleShot(0, self.hide_to_tray)
+        super().changeEvent(event)
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self.tray_available:
+            event.ignore()
+            self.hide_to_tray()
+        else:
+            event.ignore()
+            self.quit_requested.emit()

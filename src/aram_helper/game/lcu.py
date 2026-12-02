@@ -316,5 +316,11 @@ class LcuClient:
         session = self.get("/lol-champ-select/v1/session")
         return session if isinstance(session, dict) else None
 
+    def region_locale(self) -> str | None:
+        """客户端（也就是游戏）用的语言，例如 en_US、zh_CN。"""
+        info = self.get("/riotclient/region-locale")
+        locale = info.get("locale") if isinstance(info, dict) else None
+        return locale if isinstance(locale, str) and locale else None
+
     def close(self) -> None:
         self._http.close()

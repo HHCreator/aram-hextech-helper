@@ -132,3 +132,12 @@ def test_locked_drive_is_skipped(monkeypatch, tmp_path):
     assert lcu._dirs_from_drives() == []
     assert lcu._exists(Path("D:\\")) is False
     assert lcu._mtime(Path("D:\\x.log")) == 0.0
+
+
+def test_region_locale():
+    def handler(request):
+        assert request.url.path == "/riotclient/region-locale"
+        return httpx.Response(200, json={"locale": "en_US", "region": "NA", "webLanguage": "en"})
+
+    assert _client(handler).region_locale() == "en_US"
+    assert _client(lambda r: httpx.Response(404)).region_locale() is None

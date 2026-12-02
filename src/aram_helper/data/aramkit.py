@@ -8,6 +8,8 @@
     {dataPath}/stats/{all|high}/augment-rankings.json   -> 全英雄通用海克斯数据
     {resourcePath}/{locale}/resources/champions.json    -> 英雄名称
     {resourcePath}/{locale}/resources/augments.json     -> 海克斯名称和品质
+                                                           （有 zh-CN / zh-TW / en-US / ja-JP / ko-KR / pt-BR，
+                                                            各语言的海克斯 id 相同）
 
 dataPath / resourcePath 里带内容哈希，同一路径的内容不会变，所以程序运行期间
 下载过一次就留在内存里；只有 versions.json 每小时检查一次。
@@ -22,6 +24,8 @@ import time
 from typing import Any, Callable, Iterable
 
 import httpx
+
+from aram_helper import __version__
 
 from aram_helper.data.models import (
     MIN_AUGMENT_SAMPLE,
@@ -40,11 +44,29 @@ DATA_ORIGIN = "https://data.aramkit.cn"
 DATASETS = ("all", "high")
 STAGES = (1, 2, 3, 4)
 VERSIONS_TTL_S = 60 * 60
-USER_AGENT = "AramHextechHelper/0.1 (+read-only stats viewer)"
+# ARAMKit 提供名称的语言
+NAME_LOCALES = ("zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR", "pt-BR")
+USER_AGENT = f"AramHextechHelper/{__version__} (+read-only stats viewer)"
 
 
 class AramKitError(RuntimeError):
     pass
+
+
+def name_locale_for(riot_locale: str | None) -> str | None:
+    """把客户端的语言（例如 en_US、zh_TW）换成 ARAMKit 有名称数据的语言，没有就返回 None。"""
+    if not riot_locale:
+        return None
+    lang, _, region = riot_locale.replace("-", "_").partition("_")
+    lang, region = lang.lower(), region.upper()
+    if lang == "zh":
+        return "zh-TW" if region in ("TW", "HK", "MO") else "zh-CN"
+    if lang == "en":
+        return "en-US"
+    exact = f"{lang}-{region}"
+    if exact in NAME_LOCALES:
+        return exact
+    return next((loc for loc in NAME_LOCALES if loc.startswith(lang + "-")), None)
 
 
 def normalize_dataset(dataset: str | None) -> str:
@@ -149,6 +171,16 @@ class AramKitClient:
             )
             for key, row in raw.items()
         }
+
+    def augment_names(self, locale: str) -> dict[int, str]:
+        """某种语言的海克斯名称（id -> 名称），用来匹配非中文游戏里的卡片标题。"""
+        if locale == self._locale:
+            return {aid: info.name for aid, info in self.augments().items()}
+        if locale not in NAME_LOCALES:
+            raise AramKitError(f"ARAMKit 没有 {locale} 的名称数据")
+        v = self.version()
+        raw = self._immutable(f"{v.resource_path}/{locale}/resources/augments.json")
+        return {int(key): row.get("name", key) for key, row in raw.items() if isinstance(row, dict)}
 
     # ---- 统计 -----------------------------------------------------------
 
