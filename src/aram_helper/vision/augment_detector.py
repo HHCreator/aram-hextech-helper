@@ -8,6 +8,8 @@ ARAMKit 的海克斯名称比对。至少认出两张、而且标题高度一致
 所以上下紧挨着、左右对齐的两行也会拼起来再匹配一次。
 
 标题位置参考 1920×1080 的真实截图：三张或四张卡的标题都在画面高度约 39%~40% 处。
+横带只截到标题和下面一行（折行的标题、标签），不截卡片说明：说明文字行数多，
+识别它们占了大部分时间，而我们用不到。
 """
 
 from __future__ import annotations
@@ -20,12 +22,26 @@ from aram_helper.data.augment_index import AugmentIndex, AugmentMatch
 from aram_helper.vision.ocr import OcrLine
 
 # 截取区域（占游戏画面的比例）：左、上、右、下。
-# 不能切得太窄：RapidOCR 会把短边放大到固定尺寸，横带太扁时反而什么都认不出。
-TITLE_BAND = (0.08, 0.30, 0.92, 0.50)
+TITLE_BAND = (0.08, 0.33, 0.92, 0.45)
 # 同一排标题的高度差不能超过画面高度的这个比例
 SAME_ROW_TOLERANCE = 0.02
 MIN_CARDS = 2
 MAX_CARDS = 4
+# 分辨率低于 1080p 时，先把截图放大到相当于 1080p 的大小再识别（字太小会认错）
+REFERENCE_HEIGHT = 1080
+MAX_UPSCALE = 2.5
+
+
+def ocr_scale(game_height: int) -> float:
+    """识别前截图要放大几倍。"""
+    return min(MAX_UPSCALE, max(1.0, REFERENCE_HEIGHT / max(1, game_height)))
+
+
+def unscale_lines(lines: Iterable[OcrLine], scale: float) -> list[OcrLine]:
+    """把放大后图片上的坐标换回原截图的坐标。"""
+    if scale == 1.0:
+        return list(lines)
+    return [OcrLine(l.text, l.x / scale, l.y / scale, l.w / scale, l.h / scale, l.score) for l in lines]
 
 
 @dataclass(frozen=True)

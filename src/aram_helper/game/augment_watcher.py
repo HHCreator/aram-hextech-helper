@@ -1,4 +1,11 @@
-"""对局中：截屏识别海克斯选择界面，并给每张卡打分。不依赖 Qt，方便测试。"""
+"""对局中：截屏识别海克斯选择界面，并给每张卡打分。不依赖 Qt，方便测试。
+
+文字识别比较耗 CPU，所以控制节奏：
+- 没看到海克斯卡片时，最多每 IDLE_OCR_S 秒识别一次；
+- 卡片在屏幕上时，每次只截图对比几张卡的标题区域（很便宜），标题变了（刷新、选完关掉）
+  才马上重新识别；没变就沿用上次的结果，最多 REFRESH_S 秒强制重新识别一次。
+  某张卡正在刷新、暂时认不出时，继续盯着它的位置，等它的标题出来再马上识别。
+"""
 
 from __future__ import annotations
 
@@ -7,19 +14,33 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
+import numpy as np
 from PIL import Image, ImageStat
 
 from aram_helper.data import AramKitClient, AramKitError, AugmentIndex, name_locale_for
 from aram_helper.data.models import AugmentRating
 from aram_helper.game.live_client import LiveClient, champion_id_from_key
-from aram_helper.vision.augment_detector import TITLE_BAND, detect_cards
+from aram_helper.vision.augment_detector import TITLE_BAND, detect_cards, ocr_scale, unscale_lines
+from aram_helper.vision.ocr import OcrLine
 from aram_helper.vision.ocr import OcrEngine, OcrUnavailable, create_engine
-from aram_helper.vision.screen import GameWindow, Rect, ScreenGrabber, find_game_window
+from aram_helper.vision.screen import GameWindow, Rect, ScreenGrabber, find_game_window, make_grabber
 
 logger = logging.getLogger(__name__)
 
-# 卡片短暂认不出（比如重掷动画）时，继续显示上一次结果的时间
-HOLD_S = 1.5
+# 一张卡都认不出时，继续显示上一次结果的时间（偶尔一帧没认出来时悬浮层不闪；
+# 选完海克斯、卡片消失后，悬浮层最多多停这么久）
+HOLD_S = 0.5
+# 没看到卡片时，两次识别至少隔这么久
+IDLE_OCR_S = 1.0
+# 认出的卡比这次选择界面见过的少（比如刷新动画还没放完）时，至少隔这么久再识别一次
+MISSING_RESCAN_S = 0.5
+# 卡片在屏幕上、标题也没变时，最多隔这么久强制重新识别一次
+REFRESH_S = 2.0
+# 向游戏查询自己用的英雄失败后，隔这么久再问（这个接口由游戏进程提供，不要频繁问）
+LIVE_RETRY_S = 5.0
+# 标题区域缩略图（灰度 0~255）平均差超过这个值，就认为标题变了
+TITLE_CHANGE = 8.0
+_THUMB = (32, 8)
 # 不知道游戏语言时，同时认这几种语言的名称
 FALLBACK_NAME_LOCALES = ("zh-TW", "en-US")
 # 默认的文字识别模型只认得中文和英文
@@ -31,6 +52,27 @@ BLACK_FRAME_MAX = 16
 
 def is_black_frame(image: Image.Image) -> bool:
     return ImageStat.Stat(image.convert("L")).extrema[0][1] <= BLACK_FRAME_MAX
+
+
+def title_box(line: OcrLine, width: int, height: int) -> tuple[int, int, int, int]:
+    """标题周围的一块区域（截图里的像素坐标），左右放宽一些，刷新后名字变长也在里面。"""
+    half = max(line.w * 0.6, width * 0.03)
+    x0, x1 = max(0, round(line.cx - half)), min(width, round(line.cx + half))
+    y0, y1 = max(0, round(line.y - line.h * 0.2)), min(height, round(line.y + line.h * 1.2))
+    return x0, y0, x1, y1
+
+
+def _same_column(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> bool:
+    """两块标题区域左右有重叠，就是同一张卡的位置。"""
+    return a[0] < b[2] and b[0] < a[2]
+
+
+def thumbnail(image: Image.Image, box: tuple[int, int, int, int]) -> np.ndarray:
+    x0, y0, x1, y1 = box
+    if x1 <= x0 or y1 <= y0:
+        return np.zeros((_THUMB[1], _THUMB[0]), dtype=np.float32)
+    small = image.crop(box).convert("L").resize(_THUMB, Image.BILINEAR)
+    return np.asarray(small, dtype=np.float32)
 
 
 @dataclass(frozen=True)
@@ -60,7 +102,7 @@ class AugmentWatcher:
         aramkit: AramKitClient,
         *,
         find_window: Callable[[], GameWindow | None] = find_game_window,
-        make_grabber: Callable[[], ScreenGrabber] = ScreenGrabber,
+        make_grabber: Callable[[], ScreenGrabber] = make_grabber,
         make_engine: Callable[[], OcrEngine] = create_engine,
         make_live_client: Callable[[], LiveClient] = LiveClient,
         clock: Callable[[], float] = time.monotonic,
@@ -78,10 +120,16 @@ class AugmentWatcher:
         self._index: AugmentIndex | None = None
         self._index_key: tuple[str, tuple[str, ...]] = ("", ())
         self._live_champion = 0
-        self._last: AugmentSnapshot | None = None
-        self._last_at = float("-inf")
+        self._live_tried_at = float("-inf")
+        self._last: AugmentSnapshot | None = None      # 正在显示的卡片
+        self._last_at = float("-inf")                    # 上次认出卡片的时间
+        self._last_ocr_at = float("-inf")
+        self._idle: AugmentSnapshot | None = None      # 上次没认出卡片时的结果
+        self._expected = 0                               # 这次选择界面最多认出过几张卡
+        self._prints: list[tuple[tuple[int, int, int, int], np.ndarray]] = []
         self._last_note = ""
         self._last_logged_cards: tuple[int, ...] = ()
+        self.ocr_count = 0                               # 一共识别了几次（测试和诊断用）
 
     # ---- 准备 -----------------------------------------------------------
 
@@ -127,6 +175,10 @@ class AugmentWatcher:
         if hint:
             return hint
         if not self._live_champion:
+            now = self._clock()
+            if now - self._live_tried_at < LIVE_RETRY_S:
+                return 0
+            self._live_tried_at = now
             if self._live is None:
                 self._live = self._make_live_client()
             key = self._live.active_champion_key()
@@ -178,23 +230,44 @@ class AugmentWatcher:
         champion_name = self._champion_name(champion)
 
         band = window.rect.sub(*TITLE_BAND)
-        if self._grabber is None:
-            self._grabber = self._make_grabber()
-        image = self._grabber.grab(band)
+        now = self._clock()
+        showing = self._last is not None and self._last.game_rect == window.rect
+        idle = self._idle
+        if (not showing and idle is not None and idle.game_rect == window.rect and idle.champion_id == champion
+                and now - self._last_ocr_at < IDLE_OCR_S):
+            return idle
+        try:
+            if self._grabber is None:
+                self._grabber = self._make_grabber()
+            image = self._grabber.grab(band)
+        except Exception as exc:  # 锁屏、弹出管理员权限确认框时截不到图
+            self._close_grabber()
+            return AugmentSnapshot(game_rect=window.rect, note=f"截图失败：{exc}")
+        if showing and not self._should_rescan(image, now):
+            return self._last
+
+        self._last_ocr_at = now
         if is_black_frame(image):
-            return AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
-                                   note="截到的画面是黑的，请把游戏设成无边框模式")
-        lines = engine.recognize(image)
+            self._forget_cards()
+            self._idle = AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
+                                         note="截到的画面是黑的，请把游戏设成无边框模式")
+            return self._idle
+        scale = ocr_scale(window.rect.height)
+        ocr_image = image
+        if scale > 1.0:
+            ocr_image = image.resize((round(image.width * scale), round(image.height * scale)), Image.BICUBIC)
+        lines = unscale_lines(engine.recognize(ocr_image), scale)
+        self.ocr_count += 1
         ocr_text = tuple(line.text for line in lines)
         cards = detect_cards(lines, index, band.height)
 
-        now = self._clock()
         if not cards:
             if self._last is not None and now - self._last_at < HOLD_S:
                 return self._last
-            self._last = None
-            return AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
-                                   ocr_lines=ocr_text)
+            self._forget_cards()
+            self._idle = AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
+                                         ocr_lines=ocr_text)
+            return self._idle
 
         try:
             ratings = self._aramkit.rate_augments(champion, [c.match.augment.id for c in cards])
@@ -209,19 +282,57 @@ class AugmentWatcher:
             views.append(CardView(rating, rect, others))
         snap = AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
                                cards=tuple(views), ocr_lines=ocr_text)
-        self._last, self._last_at = snap, now
+        if self._last is not None and snap.cards == self._last.cards:
+            snap = self._last  # 内容没变就沿用原来的对象，界面不用重画
+        self._expected = max(self._expected, len(cards))
+        boxes = [title_box(card.line, image.width, image.height) for card in cards]
+        # 这次没认出来的卡（比如正在播刷新动画）也继续盯着它原来的位置，它的标题一出来就重新识别
+        boxes += [box for box, _ in self._prints if not any(_same_column(box, b) for b in boxes)]
+        self._prints = [(box, thumbnail(image, box)) for box in boxes]
+        self._last, self._last_at, self._idle = snap, now, None
         return snap
+
+    def _should_rescan(self, image: Image.Image, now: float) -> bool:
+        """卡片在屏幕上时，这次要不要重新识别。"""
+        since = now - self._last_ocr_at
+        if since >= REFRESH_S or self._titles_changed(image):
+            return True
+        missing = self._last is not None and len(self._last.cards) < self._expected
+        return missing and since >= MISSING_RESCAN_S
+
+    def _titles_changed(self, image: Image.Image) -> bool:
+        for box, before in self._prints:
+            if box[2] > image.width or box[3] > image.height:
+                return True
+            if float(np.abs(thumbnail(image, box) - before).mean()) > TITLE_CHANGE:
+                return True
+        return False
+
+    def _forget_cards(self) -> None:
+        self._last = None
+        self._expected = 0
+        self._prints = []
 
     def reset(self) -> None:
         """离开对局时调用：清掉这局的英雄和上次结果。"""
         self._live_champion = 0
-        self._last = None
+        self._live_tried_at = float("-inf")
+        self._forget_cards()
+        self._idle = None
         self._last_at = float("-inf")
+        self._last_ocr_at = float("-inf")
         self._last_note = ""
         self._last_logged_cards = ()
 
-    def close(self) -> None:
+    def _close_grabber(self) -> None:
         if self._grabber is not None:
-            self._grabber.close()
+            try:
+                self._grabber.close()
+            except Exception:
+                pass
+            self._grabber = None
+
+    def close(self) -> None:
+        self._close_grabber()
         if self._live is not None:
             self._live.close()

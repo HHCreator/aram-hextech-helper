@@ -5,14 +5,22 @@
 通过环境变量 ARAM_HELPER_OCR=rapid|winrt 指定。
 
 两种引擎都只处理我们自己截下来的图片，不碰游戏进程。
+
+RapidOCR 默认会把所有 CPU 核都用上，而且推理结束后线程还会空转一阵子等下一个任务，
+和游戏抢 CPU、拉低帧数。这里改成：最多用 OCR_THREADS 个线程、不空转、
+不跑文字方向分类（卡片标题都是横的）、检测时不把截图放大（默认会把短边放大到 736，
+我们的横带只有两百来像素高，放大后计算量是原图的十几倍）。
 """
 
 from __future__ import annotations
 
+import inspect
 import logging
 import os
+import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Iterator, Protocol
 
 from PIL import Image
 
@@ -49,15 +57,89 @@ class OcrUnavailable(RuntimeError):
     pass
 
 
+# 文字识别最多用几个 CPU 线程
+OCR_THREADS = 2
+# 检测时图片最长边的上限：不放大，只有超过这个尺寸（比如 4K 屏）才缩小
+DET_MAX_SIDE = 2000
+
+
+def tune_rapid_config(config: dict[str, Any]) -> dict[str, Any]:
+    """改 RapidOCR 读到的 config.yaml（1.2.x 和 1.4.x 的写法都兼容）。"""
+    glob = config.get("Global") or {}
+    for key in ("use_angle_cls", "use_cls"):
+        if key in glob:
+            glob[key] = False
+    # 默认宽高比超过 8 时，1.2.x 会跳过文字检测、把整张图当成一行字，1.4.x 会在上下补一大块空白；
+    # 我们的横带又宽又扁（带鱼屏更扁），两种处理都不要
+    glob["width_height_ratio"] = -1
+    det = config.get("Det") or {}
+    det["limit_type"] = "max"
+    det["limit_side_len"] = DET_MAX_SIDE
+    for section in ("Global", "Det", "Cls", "Rec"):
+        part = config.get(section) or {}
+        if "intra_op_num_threads" in part:
+            part["intra_op_num_threads"] = OCR_THREADS
+        if "inter_op_num_threads" in part:
+            part["inter_op_num_threads"] = 1
+    return config
+
+
+def quiet_session_options(options: Any) -> Any:
+    import onnxruntime as ort
+
+    options = options if options is not None else ort.SessionOptions()
+    options.intra_op_num_threads = OCR_THREADS
+    options.inter_op_num_threads = 1
+    options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+    # 推理结束后线程不要空转等活，空转会一直占着 CPU
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    options.add_session_config_entry("session.inter_op.allow_spinning", "0")
+    return options
+
+
+@contextmanager
+def _tuned_rapidocr(rapid_class: type) -> Iterator[None]:
+    """创建 RapidOCR 期间，替换它读配置和建推理会话的两个函数。只影响 RapidOCR 自己。"""
+    import onnxruntime as ort
+
+    original_session = ort.InferenceSession
+
+    class QuietSession(original_session):  # type: ignore[misc, valid-type]
+        def __init__(self, path_or_bytes, sess_options=None, providers=None, provider_options=None, **kwargs):
+            super().__init__(path_or_bytes, sess_options=quiet_session_options(sess_options),
+                             providers=providers, provider_options=provider_options, **kwargs)
+
+    patched: list[tuple[Any, str, Any]] = []
+    for name, module in list(sys.modules.items()):
+        if module is not None and name.startswith("rapidocr_onnxruntime"):
+            if getattr(module, "InferenceSession", None) is original_session:
+                patched.append((module, "InferenceSession", original_session))
+                module.InferenceSession = QuietSession
+    main_module = inspect.getmodule(rapid_class)
+    original_read = getattr(main_module, "read_yaml", None)
+    if original_read is not None:
+        patched.append((main_module, "read_yaml", original_read))
+        main_module.read_yaml = lambda *a, **kw: tune_rapid_config(original_read(*a, **kw))
+    try:
+        yield
+    finally:
+        for module, attr, value in patched:
+            setattr(module, attr, value)
+
+
 class RapidOcrEngine:
     name = "rapid"
 
-    def __init__(self) -> None:
+    def __init__(self, *, tuned: bool = True) -> None:
         try:
             from rapidocr_onnxruntime import RapidOCR
         except ImportError as exc:
             raise OcrUnavailable("没有安装 rapidocr_onnxruntime") from exc
-        self._ocr = RapidOCR()
+        if tuned:
+            with _tuned_rapidocr(RapidOCR):
+                self._ocr = RapidOCR()
+        else:
+            self._ocr = RapidOCR()
 
     def recognize(self, image: Image.Image) -> list[OcrLine]:
         import numpy as np

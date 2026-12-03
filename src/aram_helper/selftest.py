@@ -37,6 +37,21 @@ def _checks(report: list[str]) -> None:
     helper.on_augments(AugmentSnapshot(note="自检"))
     report.append("界面：主窗口、选人小窗、悬浮层都能创建")
 
+    from aram_helper.priority import yield_to_game
+    from aram_helper.vision.screen import Rect, make_grabber
+
+    report.append(f"让着游戏：{'、'.join(yield_to_game()) or '不支持（不是 Windows）'}")
+    if sys.platform == "win32":
+        try:
+            grabber = make_grabber()
+            try:
+                shot = grabber.grab(Rect(0, 0, 32, 16))
+            finally:
+                grabber.close()
+            report.append(f"截图：{type(grabber).__name__} 正常，{shot.size}")
+        except Exception as exc:  # 没有桌面的环境里截不到图，不算打包问题
+            report.append(f"截图：失败（{exc}）")
+
     started = time.monotonic()
     engine = create_engine()
     report.append(f"文字识别引擎：{engine.name}，加载 {time.monotonic() - started:.1f} 秒")

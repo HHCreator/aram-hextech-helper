@@ -91,3 +91,104 @@ def test_main_window_shows_language_and_hints(helper):
     helper.on_augments(AugmentSnapshot(note="游戏不在前台，暂停识别", ocr_lines=()))
     text = helper.main.diagnostics_text()
     assert "游戏语言：英文（en_US）" in text and "游戏不在前台" in text
+
+
+def test_overlay_only_covers_the_labels(helper, fake):
+    ratings = fake.client().rate_augments(157, [3048, 1095])
+    cards = (CardView(ratings[0], Rect(500, 420, 90, 22)), CardView(ratings[1], Rect(900, 420, 90, 22)))
+    aug = AugmentSnapshot(champion_id=157, game_rect=Rect(0, 0, 1920, 1080), cards=cards)
+    helper.on_snapshot(IN_GAME)
+    helper.on_augments(aug)
+    g = helper.overlay.geometry()
+    # 不是整个游戏画面，只是标题上方放标签的一条
+    assert g.width() < 700 and g.height() < 60
+    assert g.left() < 500 and g.right() > 990 and g.bottom() < 420
+    # 标签在窗口里的位置：换算回屏幕后，仍然在各自卡片标题的正上方
+    for card, rect in zip(cards, helper.overlay._labels):
+        assert abs(g.left() + rect.center().x() - (card.title_rect.left + 45)) <= 1
+        assert 0 <= rect.top() and rect.bottom() <= g.height()
+
+
+# ---- 后台轮询的节奏 ---------------------------------------------------------
+
+
+class FakeWatcher:
+    last_my_champion_id = 157
+    locale = "en_US"
+
+    def __init__(self, snap):
+        self.snap = snap
+        self.calls = 0
+
+    def poll(self):
+        self.calls += 1
+        return self.snap
+
+    def close(self):
+        pass
+
+
+class FakeAugments:
+    def __init__(self):
+        self.calls = 0
+        self.resets = 0
+        self.result = AugmentSnapshot(note="还没看到海克斯")
+
+    def poll(self, champion, locale):
+        self.calls += 1
+        return self.result
+
+    def reset(self):
+        self.resets += 1
+
+    def close(self):
+        pass
+
+
+def test_worker_asks_client_once_a_second_and_only_reports_changes(qapp):
+    from aram_helper.ui.app import PollWorker
+
+    now = [0.0]
+    watcher, augments = FakeWatcher(IN_GAME), FakeAugments()
+    worker = PollWorker(watcher, augments, clock=lambda: now[0])
+    snaps, augs = [], []
+    worker.snapshot.connect(snaps.append)
+    worker.augments.connect(augs.append)
+    for _ in range(8):                    # 2 秒
+        worker.tick()
+        now[0] += 0.25
+    assert watcher.calls == 2             # 客户端每秒问一次
+    assert augments.calls == 8            # 海克斯卡片每次都看
+    assert snaps == [IN_GAME] and augs == [augments.result]   # 结果没变，界面只收到一次
+    augments.result = AugmentSnapshot(note="游戏不在前台，暂停识别")
+    worker.tick()
+    assert augs[-1] is augments.result
+
+
+def test_worker_resets_augments_outside_game(qapp):
+    from aram_helper.ui.app import PollWorker
+
+    watcher, augments = FakeWatcher(LOBBY), FakeAugments()
+    worker = PollWorker(watcher, augments, clock=lambda: 0.0)
+    augs = []
+    worker.augments.connect(augs.append)
+    worker.tick()
+    worker.tick()
+    assert augments.calls == 0 and augments.resets == 2 and augs == []
+
+
+def test_worker_survives_errors_and_logs_them_once(qapp, caplog):
+    from aram_helper.ui.app import PollWorker
+
+    class Broken(FakeAugments):
+        def poll(self, champion, locale):
+            raise RuntimeError("坏了")
+
+    worker = PollWorker(FakeWatcher(IN_GAME), Broken(), clock=lambda: 0.0)
+    augs = []
+    worker.augments.connect(augs.append)
+    with caplog.at_level("ERROR"):
+        for _ in range(3):
+            worker.tick()
+    assert len([r for r in caplog.records if "海克斯识别出错" in r.getMessage()]) == 1
+    assert "坏了" in augs[0].note

@@ -2,7 +2,9 @@
 
 - 主窗口在任务栏里显示状态；最小化或关闭时收进托盘，程序继续在后台运行。
 - 选人时自动弹出英雄强度小窗，对局中在海克斯卡片上叠加评级。
-- 后台线程每秒问一次客户端状态（对局中顺便截图识别海克斯），主线程只负责刷新界面。
+- 后台线程每秒问一次客户端状态；对局中每 0.25 秒看一眼海克斯卡片的标题（只截一小条图对比，
+  很便宜），标题变了才做文字识别。结果有变化才通知界面，主线程只负责刷新界面。
+- 程序以低优先级、效率模式运行，游戏要用 CPU 时先让游戏用。
 - 同一时间只运行一个：再次双击时，把已经在运行的那个主窗口叫出来。
 """
 
@@ -12,6 +14,7 @@ import getpass
 import hashlib
 import logging
 import sys
+import time
 
 from PySide6.QtCore import QMetaObject, QObject, Qt, QThread, QTimer, Signal, Slot
 from PySide6.QtGui import QAction
@@ -19,6 +22,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from aram_helper.data import AramKitClient
+from aram_helper.priority import yield_to_game
 from aram_helper.game.augment_watcher import AugmentSnapshot, AugmentWatcher
 from aram_helper.game.watcher import ChampSelectWatcher, Snapshot
 from aram_helper.ui.augment_overlay import AugmentOverlay
@@ -28,7 +32,10 @@ from aram_helper.ui.tier_window import TierWindow
 
 logger = logging.getLogger(__name__)
 
-POLL_MS = 1000
+# 对局中多久看一眼海克斯卡片（选择界面打开时，刷新后多快能反应过来）
+TICK_MS = 250
+# 客户端状态多久问一次
+LCU_POLL_S = 1.0
 APP_NAME = "海克斯大乱斗助手"
 
 
@@ -95,40 +102,72 @@ def notify_running_instance(name: str) -> bool:
 
 
 class PollWorker(QObject):
+    """在后台线程里轮询。只有结果变了才发信号，界面不用每次都重画。"""
+
     snapshot = Signal(object)   # Snapshot：选人小窗、主窗口
     augments = Signal(object)   # AugmentSnapshot | None：海克斯悬浮层、主窗口
 
-    def __init__(self) -> None:
+    def __init__(self, watcher: ChampSelectWatcher | None = None, augments: AugmentWatcher | None = None,
+                 *, clock=time.monotonic) -> None:
         super().__init__()
-        self._watcher: ChampSelectWatcher | None = None
-        self._augments: AugmentWatcher | None = None
+        self._watcher = watcher
+        self._augments = augments
+        self._clock = clock
         self._timer: QTimer | None = None
+        self._snap: Snapshot | None = None
+        self._snap_at = float("-inf")
+        self._aug: AugmentSnapshot | None = None
+        self._errors: dict[str, str] = {}   # 每一类最近一次出的错
 
     @Slot()
     def start(self) -> None:
         # 网络请求、截图和文字识别都在这个线程里做，避免卡住界面
-        aramkit = AramKitClient()
-        self._watcher = ChampSelectWatcher(aramkit)
-        self._augments = AugmentWatcher(aramkit)
+        if self._watcher is None or self._augments is None:
+            aramkit = AramKitClient()
+            self._watcher = self._watcher or ChampSelectWatcher(aramkit)
+            self._augments = self._augments or AugmentWatcher(aramkit)
         self._timer = QTimer(self)
-        self._timer.timeout.connect(self._tick)
-        self._timer.start(POLL_MS)
-        self._tick()
+        self._timer.timeout.connect(self.tick)
+        self._timer.start(TICK_MS)
+        self.tick()
+
+    def _report(self, what: str, exc: Exception | None) -> None:
+        """同一个错误连续出现时只记一次，免得每 0.25 秒刷一屏。exc 为 None 表示这一类恢复正常了。"""
+        if exc is None:
+            self._errors.pop(what, None)
+            return
+        if self._errors.get(what) != str(exc):
+            logger.exception(what)
+            self._errors[what] = str(exc)
 
     @Slot()
-    def _tick(self) -> None:
+    def tick(self) -> None:
+        now = self._clock()
+        if self._snap is None or now - self._snap_at >= LCU_POLL_S:
+            self._snap_at = now
+            try:
+                snap = self._watcher.poll()
+                self._report("轮询出错", None)
+            except Exception as exc:  # 任何意外都不能让轮询停下来
+                self._report("轮询出错", exc)
+                snap = Snapshot(False, "", f"出错了：{exc}")
+            if snap != self._snap:
+                self._snap = snap
+                self.snapshot.emit(snap)
+
         aug: AugmentSnapshot | None = None
         try:
-            snap = self._watcher.poll()
-            if snap.phase in IN_GAME_PHASES:
+            if self._snap.phase in IN_GAME_PHASES:
                 aug = self._augments.poll(self._watcher.last_my_champion_id, self._watcher.locale)
             else:
                 self._augments.reset()
-        except Exception as exc:  # 任何意外都不能让轮询停下来
-            logger.exception("轮询出错")
-            snap = Snapshot(False, "", f"出错了：{exc}")
-        self.snapshot.emit(snap)
-        self.augments.emit(aug)
+            self._report("海克斯识别出错", None)
+        except Exception as exc:
+            self._report("海克斯识别出错", exc)
+            aug = AugmentSnapshot(note=f"出错了：{exc}")
+        if aug != self._aug:
+            self._aug = aug
+            self.augments.emit(aug)
 
     @Slot()
     def stop(self) -> None:
@@ -316,6 +355,9 @@ def run() -> int:
     helper = HelperApp(app, start_worker=False)
     setup_logging(helper.log_bridge, console=has_console)
     logger.info("程序已启动")
+    applied = yield_to_game()
+    if applied:
+        logger.info("已设为%s：游戏要用 CPU 时先让游戏用", "、".join(applied))
 
     def on_connection() -> None:
         while server.hasPendingConnections():
