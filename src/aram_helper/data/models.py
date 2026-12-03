@@ -108,3 +108,122 @@ class ChampionAugments:
     champion_tier: str
     champion_win_rate: float | None
     stats: dict[int, AugmentStat] = field(default_factory=dict)
+
+
+# ---- 大乱斗平衡调整 -------------------------------------------------------------
+
+MODIFIER_LABEL = {
+    "damageDealt": "造成伤害",
+    "damageTaken": "承受伤害",
+    "abilityHaste": "技能急速",
+    "attackSpeed": "攻击速度",
+    "energyRegen": "能量回复",
+    "healing": "治疗效果",
+    "shielding": "护盾效果",
+    "tenacity": "韧性",
+}
+# 数值越小越好的调整（承受伤害 -10% 是加强）
+LOWER_IS_BETTER = frozenset({"damageTaken"})
+
+
+@dataclass(frozen=True)
+class BalanceModifier:
+    """英雄在大乱斗里的整体数值调整，例如造成伤害 -5%。"""
+
+    key: str
+    unit: str      # percent（value 是小数，0.05 = 5%）或 number
+    value: float
+
+    @property
+    def label(self) -> str:
+        return MODIFIER_LABEL.get(self.key, self.key)
+
+    @property
+    def value_text(self) -> str:
+        if self.unit == "percent":
+            return f"{round(self.value * 100, 1):+g}%"   # +10%、-5%、+2.5%
+        return f"{self.value:+g}"
+
+    @property
+    def text(self) -> str:
+        return f"{self.label} {self.value_text}"
+
+    @property
+    def is_buff(self) -> bool:
+        return self.value < 0 if self.key in LOWER_IS_BETTER else self.value > 0
+
+
+@dataclass(frozen=True)
+class AbilityChange:
+    """某个技能在大乱斗里的改动。"""
+
+    key: str                  # P / Q / W / E / R
+    ability: str              # 技能名，例如「风之障壁」
+    lines: tuple[str, ...]    # 每一条改动，例如「冷却时间改为 27 / 25 / ...（原为 ...）。」
+
+
+@dataclass(frozen=True)
+class ChampionBalance:
+    modifiers: tuple[BalanceModifier, ...] = ()
+    ability_changes: tuple[AbilityChange, ...] = ()
+
+    @property
+    def empty(self) -> bool:
+        return not self.modifiers and not self.ability_changes
+
+
+# ---- 召唤师技能、技能加点、出装 ------------------------------------------------
+
+ARCHETYPE_LABEL = {
+    "crit": "暴击",
+    "bruiser": "战士",
+    "ad": "AD",
+    "on_hit": "特效",
+    "ap": "AP",
+    "tank": "坦克",
+    "lethality": "穿甲",
+    "hybrid": "混伤",
+    "utility": "功能",
+}
+
+
+@dataclass(frozen=True)
+class OptionStat:
+    """一种选择（一组召唤师技能、一种加点顺序、一套装备）的数据。"""
+
+    names: tuple[str, ...]          # 召唤师技能名 / 技能键位（E、Q、W）/ 装备名
+    win_rate: float | None
+    pick_rate: float | None
+    sample_count: int | None = None
+    ids: tuple[int, ...] = ()       # 召唤师技能或装备的 id（技能加点没有）
+
+    def gain(self, champion_win_rate: float | None) -> float | None:
+        """比这个英雄的平均胜率高多少（ARAMKit 叫“收益率”）。"""
+        if self.win_rate is None or champion_win_rate is None:
+            return None
+        return self.win_rate - champion_win_rate
+
+
+@dataclass(frozen=True)
+class CoreBuild:
+    """ARAMKit 的“最优核心出装”：某一类出装（暴击、坦克……）里最好的一套。"""
+
+    archetype: str                  # crit
+    items: OptionStat               # 核心三件
+    starters: OptionStat | None = None   # 出门装
+    boots: OptionStat | None = None      # 鞋子（id 0 表示不买鞋）
+    later: tuple[OptionStat, ...] = ()   # 核心之后常补的装备
+
+    @property
+    def archetype_label(self) -> str:
+        return ARCHETYPE_LABEL.get(self.archetype, self.archetype)
+
+
+@dataclass(frozen=True)
+class ChampionBuild:
+    champion_id: int
+    champion_win_rate: float | None
+    summoners: tuple[OptionStat, ...] = ()
+    skills: tuple[OptionStat, ...] = ()
+    core: CoreBuild | None = None
+

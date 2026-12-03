@@ -109,6 +109,154 @@ def test_overlay_only_covers_the_labels(helper, fake):
         assert 0 <= rect.top() and rect.bottom() <= g.height()
 
 
+# ---- 小窗：选人时的平衡调整和召唤师技能，对局中的出装和加点 ---------------------------
+
+
+@pytest.fixture
+def guide(fake):
+    from aram_helper.game.guide import GuideBook
+
+    return GuideBook(fake.client()).guide(157)
+
+
+def champ_select_with_rows(fake, guide):
+    from aram_helper.game.champ_select import ChampSelectState, build_rows
+
+    client = fake.client()
+    state = ChampSelectState(157, (84, 526), (7, 22))
+    balances = {cid: client.champion_balance(cid) for cid in (157, 84, 526, 7, 22)}
+    rows = tuple(build_rows(state, client.champion_tier_map(), balances))
+    return Snapshot(True, "ChampSelect", "选人中", rows=rows, data_version="16.23", guide=guide)
+
+
+def in_game_with(guide):
+    return Snapshot(True, "InProgress", "对局进行中", locale="en_US", guide=guide)
+
+
+def plain(text):
+    return text.replace("\u2060", "").replace("&nbsp;", " ")
+
+
+@pytest.fixture
+def window(qapp):
+    from aram_helper.ui.tier_window import TierWindow
+
+    w = TierWindow()
+    yield w
+    w.hide()
+    w.deleteLater()
+
+
+def test_champ_select_shows_balance_spells_and_skills(window, fake, guide):
+    window.show_snapshot(champ_select_with_rows(fake, guide))
+    assert window.mode == "champ_select"
+    notes = [plain(label.text()) for label in window.findChildren(QtWidgets.QLabel, "note")]
+    assert len(notes) == 4                                    # 艾希没有调整，不加这一行
+    assert any("技能改动 P R" in n and "韧性" in n for n in notes)
+    assert any("护盾" in n and "-10%" in n for n in notes)
+    detail = window._detail.text()
+    assert "闪现 + 标记" in detail and "E &gt; Q &gt; W" in detail and "风之障壁" in detail
+    assert window._heading.text() == "亚索"
+
+
+def test_in_game_shows_build_and_skill_order(window, guide):
+    window.show_snapshot(in_game_with(guide))
+    assert window.mode == "in_game"
+    assert "亚索" in window._title.text() and "S 级" in window._status.text()
+    detail = window._detail.text()
+    for text in ("E &gt; Q &gt; W", "灵巧披风 + 增幅典籍 ×2", "毁坏仪式 → 育恩塔尔荒野箭 → 死亡之舞", "暴击 · 胜率 66.0%",
+                 "暴食胫甲", "振奋盔甲、饮血剑", "风之障壁"):
+        assert text in detail
+    assert window._rows.count() == 0
+    assert window._footer.text() == "数据：ARAMKit 16.23"
+
+
+def test_in_game_without_build_data(window, guide):
+    import dataclasses
+
+    window.show_snapshot(in_game_with(dataclasses.replace(guide, build=None, error="404")))
+    assert "没加载出来" in window._detail.text()
+
+
+def test_window_height_fits_wrapped_text(qapp, window, fake, guide):
+    def check():
+        for label in window.findChildren(QtWidgets.QLabel):
+            if label.isVisible() and label.wordWrap():   # 换行的文字没有被截掉
+                assert label.height() >= label.heightForWidth(label.width()), label.text()
+
+    window.show_snapshot(champ_select_with_rows(fake, guide))
+    before = window.height()
+    window.show()
+    qapp.processEvents()
+    assert window.height() == before                     # 显示之前就算对了高度
+    check()
+    window.show_snapshot(in_game_with(guide))
+    qapp.processEvents()
+    check()
+    window.show_snapshot(Snapshot(True, "ChampSelect", "选人中"))
+    qapp.processEvents()
+    assert window.height() < before                      # 内容少了，窗口跟着变矮
+
+
+def test_small_window_in_game_can_be_dismissed_for_this_game(helper, guide):
+    helper.on_snapshot(in_game_with(guide))
+    assert helper.tier.isVisible() and helper.tier.mode == "in_game"
+    helper.tier.hide_requested.emit()
+    helper.on_snapshot(in_game_with(guide))
+    assert not helper.tier.isVisible()
+    helper.on_snapshot(LOBBY)
+    helper.on_snapshot(in_game_with(guide))               # 下一局
+    assert helper.tier.isVisible()
+
+
+def test_dismissed_in_champ_select_still_shows_build_in_game(helper, guide):
+    helper.on_snapshot(CHAMP_SELECT)
+    helper.tier.hide_requested.emit()
+    helper.on_snapshot(in_game_with(guide))
+    assert helper.tier.isVisible()
+
+
+def test_build_option_off(helper, guide):
+    helper.main.build_option_changed.emit(False)
+    helper.on_snapshot(in_game_with(guide))
+    assert not helper.tier.isVisible() and not helper.show_build
+    helper.on_snapshot(CHAMP_SELECT)                      # 选人小窗不受影响
+    assert helper.tier.isVisible()
+    helper.on_snapshot(in_game_with(guide))
+    assert not helper.tier.isVisible()
+    helper.set_show_build(True)
+    assert helper.tier.isVisible()
+
+
+def test_main_window_shows_pick_number_and_champion(helper, fake, guide):
+    client = fake.client()
+    cards = tuple(CardView(r, Rect(0, 0, 10, 10)) for r in client.rate_augments(157, [3048, 1095]))
+    helper.on_snapshot(in_game_with(guide))
+    helper.on_augments(AugmentSnapshot(champion_id=157, game_rect=Rect(0, 0, 1920, 1080), cards=cards, stage=2))
+    text = helper.main.diagnostics_text()
+    assert "第 2 次选择" in text and "亚索" in text
+
+
+def test_overlay_adds_a_row_for_this_pick(helper, fake):
+    from aram_helper.ui.augment_overlay import label_height
+
+    client = fake.client()
+    ids = [3048, 1095]
+    rects = (Rect(500, 420, 90, 22), Rect(900, 420, 90, 22))
+    overall = client.rate_augments(157, ids)
+    staged = client.rate_augments(157, ids, stage=2)
+    one_row = AugmentSnapshot(champion_id=157, game_rect=Rect(0, 0, 1920, 1080),
+                              cards=tuple(CardView(r, rect) for r, rect in zip(overall, rects)))
+    two_rows = AugmentSnapshot(champion_id=157, game_rect=Rect(0, 0, 1920, 1080), stage=2,
+                               cards=tuple(CardView(r, rect, (), s) for r, rect, s in zip(overall, rects, staged)))
+    assert label_height(two_rows) > label_height(one_row)
+    helper.on_snapshot(IN_GAME)
+    helper.on_augments(two_rows)
+    g = helper.overlay.geometry()
+    assert g.height() < 90 and g.bottom() < 420           # 两行也还在卡片标题上方
+    assert not helper.overlay.grab().isNull()             # 画得出来
+
+
 # ---- 后台轮询的节奏 ---------------------------------------------------------
 
 
@@ -116,19 +264,27 @@ class FakeWatcher:
     last_my_champion_id = 157
     locale = "en_US"
 
-    def __init__(self, snap):
+    def __init__(self, snap, guide=None):
         self.snap = snap
         self.calls = 0
+        self.guide = guide
+        self.guides_asked = []
 
     def poll(self):
         self.calls += 1
         return self.snap
+
+    def guide_for(self, champion_id):
+        self.guides_asked.append(champion_id)
+        return self.guide
 
     def close(self):
         pass
 
 
 class FakeAugments:
+    live_champion_id = 0
+
     def __init__(self):
         self.calls = 0
         self.resets = 0
@@ -192,3 +348,34 @@ def test_worker_survives_errors_and_logs_them_once(qapp, caplog):
             worker.tick()
     assert len([r for r in caplog.records if "海克斯识别出错" in r.getMessage()]) == 1
     assert "坏了" in augs[0].note
+
+
+def test_worker_adds_my_build_in_game(qapp):
+    from aram_helper.ui.app import PollWorker
+
+    watcher = FakeWatcher(IN_GAME, guide="亚索的出装")
+    worker = PollWorker(watcher, FakeAugments(), clock=lambda: 0.0)
+    snaps = []
+    worker.snapshot.connect(snaps.append)
+    worker.tick()
+    assert snaps[0].guide == "亚索的出装" and watcher.guides_asked == [157]
+
+
+def test_worker_asks_the_game_for_my_champion_if_champ_select_was_missed(qapp):
+    from aram_helper.ui.app import PollWorker
+
+    watcher = FakeWatcher(IN_GAME, guide="阿卡丽的出装")
+    watcher.last_my_champion_id = 0          # 程序是对局中途才打开的
+    augments = FakeAugments()
+    augments.live_champion_id = 84
+    worker = PollWorker(watcher, augments, clock=lambda: 0.0)
+    worker.tick()
+    assert watcher.guides_asked == [84]
+
+
+def test_worker_does_not_look_up_builds_outside_the_game(qapp):
+    from aram_helper.ui.app import PollWorker
+
+    watcher = FakeWatcher(LOBBY, guide="不该用到")
+    PollWorker(watcher, FakeAugments(), clock=lambda: 0.0).tick()
+    assert watcher.guides_asked == []

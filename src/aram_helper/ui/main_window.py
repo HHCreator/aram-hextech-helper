@@ -25,10 +25,9 @@ from PySide6.QtWidgets import (
 from aram_helper import __version__
 from aram_helper.data import name_locale_for
 from aram_helper.game.augment_watcher import LOCALE_LABEL, AugmentSnapshot
-from aram_helper.game.watcher import Snapshot
+from aram_helper.game.watcher import IN_GAME_PHASES, Snapshot
 from aram_helper.ui.icon import app_icon
 
-IN_GAME_PHASES = ("InProgress",)
 MAX_LOG_LINES = 500
 MAX_OCR_TEXT = 240
 
@@ -56,6 +55,7 @@ def locale_text(locale: str) -> str:
 class MainWindow(QWidget):
     tier_option_changed = Signal(bool)
     overlay_option_changed = Signal(bool)
+    build_option_changed = Signal(bool)
     quit_requested = Signal()
 
     def __init__(self) -> None:
@@ -115,14 +115,17 @@ class MainWindow(QWidget):
 
         options = QGroupBox("小窗")
         opt_layout = QVBoxLayout(options)
-        self._tier_check = QCheckBox("选人时显示英雄强度小窗")
+        self._tier_check = QCheckBox("选人时显示英雄强度、平衡调整、召唤师技能和加点")
+        self._build_check = QCheckBox("对局中显示出装和加点小窗")
         self._overlay_check = QCheckBox("对局中在海克斯卡片上显示评级（游戏需要无边框模式）")
-        self._tier_check.setChecked(True)
-        self._overlay_check.setChecked(True)
-        self._tier_check.toggled.connect(self.tier_option_changed.emit)
-        self._overlay_check.toggled.connect(self.overlay_option_changed.emit)
-        opt_layout.addWidget(self._tier_check)
-        opt_layout.addWidget(self._overlay_check)
+        for box, signal in (
+            (self._tier_check, self.tier_option_changed),
+            (self._build_check, self.build_option_changed),
+            (self._overlay_check, self.overlay_option_changed),
+        ):
+            box.setChecked(True)
+            box.toggled.connect(signal.emit)
+            opt_layout.addWidget(box)
         root.addWidget(options)
 
         log_box = QGroupBox("运行记录")
@@ -152,8 +155,9 @@ class MainWindow(QWidget):
 
     # ---- 选项 -----------------------------------------------------------
 
-    def set_options(self, show_tier: bool, show_overlay: bool) -> None:
-        for box, value in ((self._tier_check, show_tier), (self._overlay_check, show_overlay)):
+    def set_options(self, show_tier: bool, show_overlay: bool, show_build: bool = True) -> None:
+        for box, value in ((self._tier_check, show_tier), (self._overlay_check, show_overlay),
+                           (self._build_check, show_build)):
             box.blockSignals(True)
             box.setChecked(value)
             box.blockSignals(False)
@@ -182,6 +186,9 @@ class MainWindow(QWidget):
             self._my_champion = mine.name
         if snap.in_champ_select:
             self._set("champion", self._my_champion)
+        elif snap.phase in IN_GAME_PHASES and snap.guide is not None:
+            self._my_champion = snap.guide.name
+            self._set("champion", self._my_champion)
         if snap.data_version:
             self._data_version = snap.data_version
         self._set("data", f"ARAMKit {self._data_version}" if self._data_version else "-")
@@ -194,7 +201,8 @@ class MainWindow(QWidget):
             self._set("champion", aug.champion_name)
         if aug.visible:
             names = "、".join(card.rating.augment.name for card in aug.cards)
-            self._set("augments", f"已认出 {len(aug.cards)} 张：{names}", "ok")
+            stage = f"（第 {aug.stage} 次选择）" if aug.stage else ""
+            self._set("augments", f"已认出 {len(aug.cards)} 张{stage}：{names}", "ok")
         elif aug.note:
             self._set("augments", aug.note, "warn")
         else:

@@ -9,7 +9,9 @@ from aram_helper.game.augment_watcher import (
     LIVE_RETRY_S,
     MISSING_RESCAN_S,
     REFRESH_S,
+    RESUME_S,
     AugmentWatcher,
+    earned_stages,
 )
 from aram_helper.vision.augment_detector import TITLE_BAND
 from aram_helper.vision.ocr import OcrLine, OcrUnavailable
@@ -57,10 +59,16 @@ class FakeLive:
     def __init__(self, key="Yasuo"):
         self.key = key
         self.calls = 0
+        self.level = None      # 自己的等级；None 表示查不到
+        self.level_calls = 0
 
     def active_champion_key(self):
         self.calls += 1
         return self.key
+
+    def active_level(self):
+        self.level_calls += 1
+        return self.level
 
     def close(self):
         pass
@@ -334,3 +342,105 @@ def test_low_resolution_is_upscaled_for_recognition(env):
     snap = build().poll(157)
     assert engine.sizes == [(round(band.width * scale), round(band.height * scale))]
     assert snap.visible and abs(snap.cards[0].title_rect.left - 1280 * 0.3) <= 1
+
+
+# ---- 第几次选择海克斯（阶段 1~4） ----------------------------------------------
+
+
+def other_cards():
+    """和 three_cards() 完全不同的一组卡：下一次选择。"""
+    return [title("亮出你的剑", 0.3), title("虹吸", 0.5), title("鼓声暴起 低音轰鸣", 0.7)]
+
+
+def show(watcher, state, engine, grabber, lines, color):
+    """画面上出现一组卡（颜色不同，表示标题区域的画面变了）。"""
+    engine.lines = lines
+    grabber.color = color
+    state["now"] += REFRESH_S
+    return watcher.poll(157)
+
+
+def close_screen(watcher, state, engine, grabber):
+    """选完了，卡片消失。"""
+    engine.lines = []
+    grabber.color = (20, 30, 40)
+    state["now"] += REFRESH_S
+    watcher.poll(157)
+    state["now"] += HOLD_S
+    assert not watcher.poll(157).visible
+
+
+def test_earned_stages():
+    assert [earned_stages(level) for level in (1, 6, 7, 10, 11, 14, 15, 18)] == [1, 1, 2, 2, 3, 3, 4, 4]
+
+
+def test_each_pick_screen_is_the_next_stage(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    first = show(watcher, state, engine, grabber, three_cards(), (90, 80, 120))
+    assert first.stage == 1
+    bee = first.cards[0]
+    assert bee.rating.win_rate == pytest.approx(0.7007)          # 全阶段
+    assert bee.stage_rating.win_rate == pytest.approx(0.7236)    # 阶段 1
+    # 刷新了中间那张：还是同一次选择
+    rerolled = show(watcher, state, engine, grabber,
+                    [title("弹跳蜜蜂", 0.3), title("尤里卡", 0.5), title("罪恶快感", 0.7)], (200, 180, 90))
+    assert rerolled.stage == 1 and rerolled.cards[1].rating.augment.id == 1030
+    close_screen(watcher, state, engine, grabber)
+    second = show(watcher, state, engine, grabber, other_cards(), (90, 80, 120))
+    assert second.stage == 2
+    drums = second.cards[2]
+    assert drums.rating.augment.id == 3078
+    assert drums.stage_rating.win_rate == pytest.approx(0.657)   # 阶段 2
+
+
+def test_next_screen_right_after_the_last_one_is_a_new_stage(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    assert show(watcher, state, engine, grabber, three_cards(), (90, 80, 120)).stage == 1
+    # 中间没看到卡片消失（比如两次选择挨得很近），但整组卡都换了
+    assert show(watcher, state, engine, grabber, other_cards(), (200, 180, 90)).stage == 2
+
+
+def test_screen_hidden_for_a_moment_is_the_same_pick(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    assert show(watcher, state, engine, grabber, three_cards(), (90, 80, 120)).stage == 1
+    close_screen(watcher, state, engine, grabber)                  # 比如按 Tab 看了一下比分
+    assert show(watcher, state, engine, grabber, three_cards(), (90, 80, 120)).stage == 1
+    close_screen(watcher, state, engine, grabber)
+    state["now"] += RESUME_S
+    assert show(watcher, state, engine, grabber, other_cards(), (200, 180, 90)).stage == 2
+
+
+def test_stage_never_goes_past_what_the_level_allows(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    state["live"].level = 3
+    assert show(watcher, state, engine, grabber, three_cards(), (90, 80, 120)).stage == 1
+    close_screen(watcher, state, engine, grabber)
+    state["now"] += RESUME_S
+    # 6 级还不能选第二次：多半是同一次选择被挡住太久，不算新的一次
+    state["live"].level = 6
+    assert show(watcher, state, engine, grabber, other_cards(), (200, 180, 90)).stage == 1
+    close_screen(watcher, state, engine, grabber)
+    state["live"].level = 7
+    assert show(watcher, state, engine, grabber, three_cards(), (90, 80, 120)).stage == 2
+    assert state["live"].level_calls == 3                           # 每次出现选择界面才问一次等级
+
+
+def test_opened_in_the_middle_of_a_game(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    state["live"].level = 12                                        # 已经过了 7、11 级
+    assert show(watcher, state, engine, grabber, three_cards(), (90, 80, 120)).stage == 3
+
+
+def test_new_game_starts_from_the_first_stage(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    show(watcher, state, engine, grabber, three_cards(), (90, 80, 120))
+    close_screen(watcher, state, engine, grabber)
+    assert show(watcher, state, engine, grabber, other_cards(), (200, 180, 90)).stage == 2
+    watcher.reset()                                                 # 这局结束了
+    assert show(watcher, state, engine, grabber, three_cards(), (90, 80, 120)).stage == 1

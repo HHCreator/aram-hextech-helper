@@ -1,7 +1,9 @@
 """测试用假 ARAMKit：从 tests/fixtures/aramkit 里的真实数据片段提供响应。
 
 这些片段于 2026-12-02 取自 data.aramkit.cn（16.23 版本），已裁剪字段。
-augments_en-US / augments_zh-TW 只保留了名称。
+augments_en-US / augments_zh-TW 只保留了名称。2026-12-03 补充：几个英雄的大乱斗调整（champions 的
+balance）、亚索的召唤师技能/技能加点/出装（detail157）、全英雄分阶段数据（augmentRankings 的 stages）、
+用到的装备和召唤师技能名称。
 """
 
 from __future__ import annotations
@@ -33,6 +35,8 @@ class FakeAramKit:
             f"/{data}/stats/all/augment-rankings.json": load("augmentRankings"),
             f"/{res}/zh-CN/resources/champions.json": load("champions"),
             f"/{res}/zh-CN/resources/augments.json": load("augments"),
+            f"/{res}/zh-CN/resources/items.json": load("items"),
+            f"/{res}/zh-CN/resources/summoner-spells.json": load("summonerSpells"),
             f"/{res}/en-US/resources/augments.json": load("augments_en-US"),
             f"/{res}/zh-TW/resources/augments.json": load("augments_zh-TW"),
         }

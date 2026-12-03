@@ -26,6 +26,12 @@ def test_active_champion_key():
 
 def test_not_in_game():
     assert client({}).active_champion_key() is None
+    assert client({}).active_level() is None
+
+
+def test_active_level():
+    assert client({"/liveclientdata/activeplayer": {"level": 7, "riotId": "我自己#456"}}).active_level() == 7
+    assert client({"/liveclientdata/activeplayer": {"level": "7"}}).active_level() is None
 
 
 def test_champion_id_from_key(fake):

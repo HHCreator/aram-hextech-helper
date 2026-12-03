@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import getpass
 import hashlib
 import logging
@@ -24,10 +25,10 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from aram_helper.data import AramKitClient
 from aram_helper.priority import yield_to_game
 from aram_helper.game.augment_watcher import AugmentSnapshot, AugmentWatcher
-from aram_helper.game.watcher import ChampSelectWatcher, Snapshot
+from aram_helper.game.watcher import IN_GAME_PHASES, ChampSelectWatcher, Snapshot
 from aram_helper.ui.augment_overlay import AugmentOverlay
 from aram_helper.ui.icon import app_icon
-from aram_helper.ui.main_window import IN_GAME_PHASES, MainWindow
+from aram_helper.ui.main_window import MainWindow
 from aram_helper.ui.tier_window import TierWindow
 
 logger = logging.getLogger(__name__)
@@ -147,6 +148,10 @@ class PollWorker(QObject):
             self._snap_at = now
             try:
                 snap = self._watcher.poll()
+                if snap.phase in IN_GAME_PHASES:
+                    # 对局中小窗显示自己英雄的出装和加点（程序中途打开时，英雄从游戏的接口查）
+                    champion = self._watcher.last_my_champion_id or self._augments.live_champion_id
+                    snap = dataclasses.replace(snap, guide=self._watcher.guide_for(champion))
                 self._report("轮询出错", None)
             except Exception as exc:  # 任何意外都不能让轮询停下来
                 self._report("轮询出错", exc)
@@ -189,7 +194,8 @@ class HelperApp(QObject):
         self._quitting = False
         self.show_tier = True
         self.show_overlay = True
-        self._tier_dismissed = False
+        self.show_build = True
+        self._dismissed_phase = ""   # 在哪个阶段点了 ×（这次选人 / 这局游戏里不再弹出）
         self._tier_placed = False
 
         self.log_bridge = LogBridge()
@@ -200,11 +206,14 @@ class HelperApp(QObject):
 
         self.main.tier_option_changed.connect(self.set_show_tier)
         self.main.overlay_option_changed.connect(self.set_show_overlay)
+        self.main.build_option_changed.connect(self.set_show_build)
         self.main.quit_requested.connect(self.quit)
         self.tier.quit_requested.connect(self.quit)
         self.tier.hide_requested.connect(self.dismiss_tier)
         self.tier.open_main_requested.connect(self.main.show_normal)
 
+        self._phase = ""
+        self._snap: Snapshot | None = None
         self.tray = self._make_tray()
         self.main.tray_available = self.tray is not None
         self.main.on_hidden_to_tray = self._hidden_hint
@@ -225,9 +234,11 @@ class HelperApp(QObject):
         open_action = QAction("打开主窗口", menu)
         open_action.triggered.connect(self.main.show_normal)
         self._tier_action = QAction("选人时显示英雄强度", menu)
+        self._build_action = QAction("对局中显示出装和加点", menu)
         self._overlay_action = QAction("对局中显示海克斯评级", menu)
         for action, value, slot in (
             (self._tier_action, self.show_tier, self.set_show_tier),
+            (self._build_action, self.show_build, self.set_show_build),
             (self._overlay_action, self.show_overlay, self.set_show_overlay),
         ):
             action.setCheckable(True)
@@ -238,6 +249,7 @@ class HelperApp(QObject):
         menu.addAction(open_action)
         menu.addSeparator()
         menu.addAction(self._tier_action)
+        menu.addAction(self._build_action)
         menu.addAction(self._overlay_action)
         menu.addSeparator()
         menu.addAction(quit_action)
@@ -259,9 +271,10 @@ class HelperApp(QObject):
     # ---- 选项 -----------------------------------------------------------
 
     def _sync_options(self) -> None:
-        self.main.set_options(self.show_tier, self.show_overlay)
+        self.main.set_options(self.show_tier, self.show_overlay, self.show_build)
         if self.tray is not None:
-            for action, value in ((self._tier_action, self.show_tier), (self._overlay_action, self.show_overlay)):
+            for action, value in ((self._tier_action, self.show_tier), (self._overlay_action, self.show_overlay),
+                                  (self._build_action, self.show_build)):
                 action.blockSignals(True)
                 action.setChecked(value)
                 action.blockSignals(False)
@@ -269,10 +282,14 @@ class HelperApp(QObject):
     @Slot(bool)
     def set_show_tier(self, value: bool) -> None:
         self.show_tier = value
-        self._tier_dismissed = False
         self._sync_options()
-        if not value:
-            self.tier.hide()
+        self._update_small_window()
+
+    @Slot(bool)
+    def set_show_build(self, value: bool) -> None:
+        self.show_build = value
+        self._sync_options()
+        self._update_small_window()
 
     @Slot(bool)
     def set_show_overlay(self, value: bool) -> None:
@@ -283,20 +300,31 @@ class HelperApp(QObject):
 
     @Slot()
     def dismiss_tier(self) -> None:
-        self._tier_dismissed = True
+        self._dismissed_phase = self._phase
         self.tier.hide()
 
     # ---- 轮询结果 -------------------------------------------------------
 
     @Slot(object)
     def on_snapshot(self, snap: Snapshot) -> None:
+        if snap.phase != self._phase:
+            self._dismissed_phase = ""   # 换了阶段（下次选人、下一局），点过 × 的小窗再出现
+        self._phase = snap.phase
+        self._snap = snap
         self.tier.show_snapshot(snap)
         self.main.show_snapshot(snap)
         if self.tray is not None:
             self.tray.setToolTip(f"{APP_NAME}\n{snap.status}")
-        if not snap.in_champ_select:
-            self._tier_dismissed = False  # 下次选人再出现
-        want = self.show_tier and snap.in_champ_select and not self._tier_dismissed
+        self._update_small_window()
+
+    def _update_small_window(self) -> None:
+        snap = self._snap
+        mode = self.tier.mode
+        want = (
+            snap is not None
+            and snap.phase != self._dismissed_phase
+            and ((mode == "champ_select" and self.show_tier) or (mode == "in_game" and self.show_build))
+        )
         if want and not self.tier.isVisible():
             if not self._tier_placed:
                 self.tier.move_to_default_position()

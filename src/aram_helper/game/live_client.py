@@ -1,7 +1,8 @@
 """Riot 官方的游戏内只读接口（Live Client Data API，https://127.0.0.1:2999）。
 
-只在对局中可用，用来确认自己用的是哪个英雄（比如在对局中途才打开本程序）。
-只发 GET，只取英雄名，不保存玩家名字。
+只在对局中可用，用来确认自己用的是哪个英雄（比如在对局中途才打开本程序），
+以及海克斯选择界面出现时自己的等级（判断这是第几次选海克斯）。
+只发 GET，只取英雄名和等级，不保存玩家名字。这个接口由游戏进程提供，所以只在需要时问一次，不轮询。
 """
 
 from __future__ import annotations
@@ -51,6 +52,14 @@ class LiveClient:
                 raw = str(p.get("rawChampionName") or "")
                 return raw[len(_RAW_PREFIX):] if raw.startswith(_RAW_PREFIX) else (raw or None)
         return None
+
+    def active_level(self) -> int | None:
+        """自己英雄现在的等级，拿不到返回 None。"""
+        me = self._get("/liveclientdata/activeplayer")
+        if not isinstance(me, Mapping):
+            return None
+        level = me.get("level")
+        return level if isinstance(level, int) and level > 0 else None
 
     def close(self) -> None:
         self._http.close()

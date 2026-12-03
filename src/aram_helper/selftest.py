@@ -31,11 +31,19 @@ def _checks(report: list[str]) -> None:
     app = QApplication.instance() or QApplication(sys.argv[:1])
     if app_icon().isNull():
         raise RuntimeError("图标没打包进去")
+    from aram_helper.data.models import ChampionBuild, CoreBuild, OptionStat
+    from aram_helper.game.guide import ChampionGuide
+
     helper = HelperApp(app, start_worker=False)
     helper.on_snapshot(Snapshot(True, "ChampSelect", "选人中"))
-    helper.on_snapshot(Snapshot(True, "InProgress", "对局进行中", locale="en_US"))
+    build = ChampionBuild(157, 0.5885, skills=(OptionStat(("E", "Q", "W"), 0.6189, 0.1712),),
+                          core=CoreBuild("crit", OptionStat(("毁坏仪式", "育恩塔尔荒野箭", "死亡之舞"), 0.6601, 0.246)))
+    guide = ChampionGuide(157, "亚索", "S", 0.5885, build=build)
+    helper.on_snapshot(Snapshot(True, "InProgress", "对局进行中", locale="en_US", guide=guide))
+    if helper.tier.mode != "in_game" or not helper.tier.isVisible():
+        raise RuntimeError("局内的出装小窗没显示出来")
     helper.on_augments(AugmentSnapshot(note="自检"))
-    report.append("界面：主窗口、选人小窗、悬浮层都能创建")
+    report.append("界面：主窗口、选人小窗、局内出装小窗、悬浮层都能创建")
 
     from aram_helper.priority import yield_to_game
     from aram_helper.vision.screen import Rect, make_grabber

@@ -9,6 +9,7 @@ from typing import Callable
 
 from aram_helper.data import AramKitClient, AramKitError
 from aram_helper.game.champ_select import QueueInfo, TierRow, build_rows, parse_queue, parse_session
+from aram_helper.game.guide import ChampionGuide, GuideBook
 from aram_helper.game.lcu import LcuClient, LcuCredentials, LcuError, find_credentials
 
 logger = logging.getLogger(__name__)
@@ -17,6 +18,9 @@ logger = logging.getLogger(__name__)
 DISCOVERY_RETRY_S = 5.0
 # 客户端刚启动时可能还拿不到语言，隔这么久再问一次
 LOCALE_RETRY_S = 10.0
+
+# 对局进行中的客户端阶段：这时小窗显示出装和加点，并识别海克斯
+IN_GAME_PHASES = ("InProgress",)
 
 PHASE_TEXT = {
     "None": "客户端已连接，等待进入选人",
@@ -42,6 +46,7 @@ class Snapshot:
     data_version: str = ""
     errors: tuple[str, ...] = field(default=())
     locale: str = ""   # 客户端语言，例如 en_US；不知道时为空
+    guide: ChampionGuide | None = None   # 自己英雄的攻略（选人时和对局中显示在小窗里）
 
     @property
     def in_champ_select(self) -> bool:
@@ -58,6 +63,7 @@ class ChampSelectWatcher:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._aramkit = aramkit
+        self._guides = GuideBook(aramkit, clock=clock)
         self._find = find
         self._make_client = make_client
         self._clock = clock
@@ -104,6 +110,10 @@ class ChampSelectWatcher:
             self.locale = locale
             logger.info("客户端语言：%s", locale)
 
+    def guide_for(self, champion_id: int) -> ChampionGuide | None:
+        """某个英雄的攻略（大乱斗调整、召唤师技能、加点、出装）。"""
+        return self._guides.guide(champion_id)
+
     def poll(self) -> Snapshot:
         lcu = self._connect()
         if lcu is None:
@@ -134,9 +144,17 @@ class ChampSelectWatcher:
         except AramKitError as exc:
             return Snapshot(True, phase, "ARAMKit 数据加载失败，稍后重试", queue=queue, errors=(str(exc),),
                             locale=self.locale)
-        rows = tuple(build_rows(state, tiers))
+        champion_ids = {state.my_champion_id, *state.bench_champion_ids, *state.teammate_champion_ids} - {0}
+        balances = {}
+        for cid in champion_ids:
+            try:
+                balances[cid] = self._aramkit.champion_balance(cid)
+            except AramKitError:
+                break
+        rows = tuple(build_rows(state, tiers, balances))
         status = "选人中" if queue.is_mayhem else "选人中（不是海克斯大乱斗，数据仅供参考）"
-        return Snapshot(True, phase, status, rows=rows, queue=queue, data_version=version, locale=self.locale)
+        return Snapshot(True, phase, status, rows=rows, queue=queue, data_version=version, locale=self.locale,
+                        guide=self.guide_for(state.my_champion_id))
 
     def close(self) -> None:
         self._drop()

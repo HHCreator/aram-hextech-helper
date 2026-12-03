@@ -5,6 +5,11 @@
 - 卡片在屏幕上时，每次只截图对比几张卡的标题区域（很便宜），标题变了（刷新、选完关掉）
   才马上重新识别；没变就沿用上次的结果，最多 REFRESH_S 秒强制重新识别一次。
   某张卡正在刷新、暂时认不出时，继续盯着它的位置，等它的标题出来再马上识别。
+
+一局里有四次海克斯选择：开局一次，之后到 7、11、15 级各一次（到了等级要等下次阵亡时才选）。
+ARAMKit 把它们叫“阶段 1~4”，同一个海克斯在不同阶段拿，胜率可能不一样，所以每张卡同时给出
+全阶段和当前阶段的数据。当前是第几次选择：数这局出现过几次选择界面（同一次里刷新卡片不算），
+再用选择界面出现时的等级封顶（程序在对局中途才打开时，按等级推算）。
 """
 
 from __future__ import annotations
@@ -38,6 +43,11 @@ MISSING_RESCAN_S = 0.5
 REFRESH_S = 2.0
 # 向游戏查询自己用的英雄失败后，隔这么久再问（这个接口由游戏进程提供，不要频繁问）
 LIVE_RETRY_S = 5.0
+# 开局选一次海克斯，之后到这几个等级各选一次
+STAGE_LEVELS = (7, 11, 15)
+MAX_STAGE = 1 + len(STAGE_LEVELS)
+# 选择界面被挡住（比如按了 Tab 看比分）后这么久之内又出现同样的卡，算同一次选择
+RESUME_S = 20.0
 # 标题区域缩略图（灰度 0~255）平均差超过这个值，就认为标题变了
 TITLE_CHANGE = 8.0
 _THUMB = (32, 8)
@@ -48,6 +58,11 @@ OCR_READABLE_LOCALES = ("zh-CN", "zh-TW", "en-US")
 LOCALE_LABEL = {"zh-CN": "简体中文", "zh-TW": "繁体中文", "en-US": "英文", "ja-JP": "日文", "ko-KR": "韩文", "pt-BR": "葡萄牙文"}
 # 截图里最亮的像素都不超过这个值，就认为截到的是黑屏（独占全屏时常见）
 BLACK_FRAME_MAX = 16
+
+
+def earned_stages(level: int) -> int:
+    """到这个等级为止，一共能选几次海克斯。"""
+    return 1 + sum(level >= threshold for threshold in STAGE_LEVELS)
 
 
 def is_black_frame(image: Image.Image) -> bool:
@@ -77,9 +92,10 @@ def thumbnail(image: Image.Image, box: tuple[int, int, int, int]) -> np.ndarray:
 
 @dataclass(frozen=True)
 class CardView:
-    rating: AugmentRating
-    title_rect: Rect                    # 卡片标题在屏幕上的位置（物理像素）
-    alternatives: tuple[str, ...] = ()  # 只差标点、分不清时的其他候选名称
+    rating: AugmentRating                       # 全阶段数据
+    title_rect: Rect                            # 卡片标题在屏幕上的位置（物理像素）
+    alternatives: tuple[str, ...] = ()          # 只差标点、分不清时的其他候选名称
+    stage_rating: AugmentRating | None = None   # 当前阶段的数据
 
 
 @dataclass(frozen=True)
@@ -90,6 +106,7 @@ class AugmentSnapshot:
     note: str = ""
     champion_name: str = ""
     ocr_lines: tuple[str, ...] = ()   # 这次截图里认出的所有文字，给主窗口显示、排查问题用
+    stage: int = 0                    # 这局第几次选海克斯（1~4），不知道时为 0
 
     @property
     def visible(self) -> bool:
@@ -130,6 +147,13 @@ class AugmentWatcher:
         self._last_note = ""
         self._last_logged_cards: tuple[int, ...] = ()
         self.ocr_count = 0                               # 一共识别了几次（测试和诊断用）
+        # 这局的海克斯选择次数
+        self._picks_done = 0                             # 已经选完几次
+        self._screen_ids: frozenset[int] = frozenset()   # 当前这次选择界面里出现过的海克斯
+        self._screen_stage = 0
+        self._prev_screen_ids: frozenset[int] = frozenset()
+        self._prev_screen_end = float("-inf")
+        self._seen_screen = False                        # 这局是否已经见过选择界面
 
     # ---- 准备 -----------------------------------------------------------
 
@@ -184,6 +208,49 @@ class AugmentWatcher:
             key = self._live.active_champion_key()
             self._live_champion = champion_id_from_key(key, self._aramkit.champions())
         return self._live_champion
+
+    @property
+    def live_champion_id(self) -> int:
+        """从游戏接口查到的自己的英雄（程序在对局中途才打开时用），不知道时为 0。"""
+        return self._live_champion
+
+    def _level(self) -> int | None:
+        try:
+            if self._live is None:
+                self._live = self._make_live_client()
+            return self._live.active_level()
+        except Exception as exc:  # 查不到等级不影响识别
+            logger.info("查询等级失败：%s", exc)
+            return None
+
+    def _stage_for(self, ids: frozenset[int], now: float) -> int:
+        """这次认出的卡属于这局第几次选择。"""
+        if self._screen_ids:
+            if ids & self._screen_ids or len(ids) < 2:
+                self._screen_ids |= ids          # 同一次选择，只是刷新了其中一张
+                return self._screen_stage
+            self._picks_done += 1                # 整组都换了：上一次已经选完，接着是下一次
+        elif self._prev_screen_ids:
+            if ids & self._prev_screen_ids and now - self._prev_screen_end < RESUME_S:
+                self._screen_ids = self._prev_screen_ids | ids   # 刚才被挡住了，还是那一次
+                self._prev_screen_ids = frozenset()
+                return self._screen_stage
+            self._picks_done += 1
+        self._prev_screen_ids = frozenset()
+        self._screen_ids = ids
+        stage = self._picks_done + 1
+        level = self._level()
+        if level is not None:
+            earned = earned_stages(level)
+            if not self._seen_screen and earned > 1:
+                # 这局第一次见到选择界面就已经过了 7 级：程序是中途打开的，按前面几次都选过了算
+                stage = earned
+            stage = min(stage, earned)
+        self._seen_screen = True
+        self._screen_stage = max(1, min(MAX_STAGE, stage))
+        self._picks_done = self._screen_stage - 1
+        logger.info("第 %d 次选择海克斯%s", self._screen_stage, f"（{level} 级）" if level else "")
+        return self._screen_stage
 
     # ---- 每次轮询 -------------------------------------------------------
 
@@ -248,7 +315,7 @@ class AugmentWatcher:
 
         self._last_ocr_at = now
         if is_black_frame(image):
-            self._forget_cards()
+            self._forget_cards(now)
             self._idle = AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
                                          note="截到的画面是黑的，请把游戏设成无边框模式")
             return self._idle
@@ -264,24 +331,27 @@ class AugmentWatcher:
         if not cards:
             if self._last is not None and now - self._last_at < HOLD_S:
                 return self._last
-            self._forget_cards()
+            self._forget_cards(now)
             self._idle = AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
                                          ocr_lines=ocr_text)
             return self._idle
 
+        ids = [c.match.augment.id for c in cards]
+        stage = self._stage_for(frozenset(ids), now)
         try:
-            ratings = self._aramkit.rate_augments(champion, [c.match.augment.id for c in cards])
+            ratings = self._aramkit.rate_augments(champion, ids)
+            stage_ratings = self._aramkit.rate_augments(champion, ids, stage=stage)
         except AramKitError as exc:
             return AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
                                    note=f"ARAMKit 数据加载失败：{exc}")
         views = []
-        for card, rating in zip(cards, ratings):
+        for card, rating, stage_rating in zip(cards, ratings, stage_ratings):
             line = card.line
             rect = Rect(band.left + round(line.x), band.top + round(line.y), round(line.w), round(line.h))
             others = tuple(a.name for a in card.match.candidates if a.id != card.match.augment.id)
-            views.append(CardView(rating, rect, others))
+            views.append(CardView(rating, rect, others, stage_rating))
         snap = AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
-                               cards=tuple(views), ocr_lines=ocr_text)
+                               cards=tuple(views), ocr_lines=ocr_text, stage=stage)
         if self._last is not None and snap.cards == self._last.cards:
             snap = self._last  # 内容没变就沿用原来的对象，界面不用重画
         self._expected = max(self._expected, len(cards))
@@ -308,16 +378,24 @@ class AugmentWatcher:
                 return True
         return False
 
-    def _forget_cards(self) -> None:
+    def _forget_cards(self, now: float = float("-inf")) -> None:
         self._last = None
         self._expected = 0
         self._prints = []
+        if self._screen_ids:  # 选择界面关掉了（多半是选完了），记下来，下次出现时再判断是不是同一次
+            self._prev_screen_ids, self._prev_screen_end = self._screen_ids, now
+            self._screen_ids = frozenset()
 
     def reset(self) -> None:
         """离开对局时调用：清掉这局的英雄和上次结果。"""
         self._live_champion = 0
         self._live_tried_at = float("-inf")
         self._forget_cards()
+        self._picks_done = 0
+        self._screen_ids = self._prev_screen_ids = frozenset()
+        self._screen_stage = 0
+        self._prev_screen_end = float("-inf")
+        self._seen_screen = False
         self._idle = None
         self._last_at = float("-inf")
         self._last_ocr_at = float("-inf")

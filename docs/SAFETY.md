@@ -18,9 +18,9 @@
 | 选人阶段的英雄 | LCU 本地接口（`/lol-gameflow/v1/gameflow-phase`、`/lol-gameflow/v1/session`、`/lol-champ-select/v1/session`） | 只读 HTTPS GET；只取英雄 id 和队列 id，不读召唤师名字 |
 | 游戏语言 | LCU 本地接口 `/riotclient/region-locale` | 只读 HTTPS GET；只取语言代码（例如 `en_US`），用来决定按哪种语言的名称认海克斯 |
 | LCU 连接信息 | 客户端目录里的 `lockfile`、客户端日志开头、`LeagueClientUx.exe` 的命令行 | 只读文件和进程信息；安装位置从注册表（只读）和常见目录查找 |
-| 局内当前英雄 | Live Client Data API（`https://127.0.0.1:2999`） | Riot 官方公开的只读接口 |
+| 局内当前英雄和等级 | Live Client Data API（`https://127.0.0.1:2999`，`/liveclientdata/activeplayername`、`/liveclientdata/playerlist`、`/liveclientdata/activeplayer`） | Riot 官方公开的只读接口；只取英雄和等级。等级只在海克斯选择界面出现时问一次，用来判断这是第几次选择 |
 | 屏幕上的海克斯 | 截取游戏画面中间一条横带 + 本地文字识别（RapidOCR，模型随程序安装；也可选 Windows 自带 OCR） | 和截图软件一样，用 GDI 从屏幕（不是游戏窗口）复制像素，不向游戏发任何消息；截图只在内存里，不存盘；游戏不在前台时不截图 |
-| 统计数据、海克斯名称 | ARAMKit 公开 JSON | 普通 HTTPS 请求，只放在内存里 |
+| 统计数据（tier、海克斯、召唤师技能、加点、出装）、大乱斗平衡调整、英雄/海克斯/装备/召唤师技能名称 | ARAMKit 公开 JSON | 普通 HTTPS 请求，只放在内存里 |
 
 程序只调整它自己：启动时把自己的进程设成“低于正常”优先级、打开 Windows 效率模式（EcoQoS），游戏要用 CPU 时先让游戏用。不改游戏进程的优先级，也不需要管理员权限。
 
@@ -28,6 +28,7 @@
 打包后的 exe 是普通窗口程序（PyInstaller 文件夹模式，不加壳），清单里声明不要求管理员权限。
 
 显示结果用一个独立的置顶透明窗口，不嵌入游戏画面；鼠标点击会穿透它落到游戏上，它不接收任何输入。游戏需要设置为“无边框”模式，悬浮窗才能显示在游戏上面。
+选人和对局中的小窗也是独立的置顶窗口，只能拖动和右键打开菜单；点它不会抢走游戏或客户端的焦点，也不会给游戏发任何按键。
 
 ## 已知风险
 
