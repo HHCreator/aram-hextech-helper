@@ -1,6 +1,6 @@
 """把诊断信息导出成一个文件，方便发给别人。
 
-只在用户点“导出诊断文件”时才写一个文件，平时不往硬盘写任何东西。
+只在用户点“导出诊断文件”、选好保存位置后才写一个文件，平时不往硬盘写任何东西。
 有海克斯截图时打包成 zip（诊断信息.txt + 截图.png），没有截图就是一个 txt。
 """
 
@@ -46,24 +46,38 @@ def _unique(path: Path) -> Path:
     return path
 
 
-def export_diagnostics(text: str, capture: Image.Image | None = None, folder: Path | None = None,
-                       now: float | None = None) -> Path:
-    """写出诊断文件，返回它的路径。"""
-    folder = folder or default_folder()
+def suffix_for(capture: Image.Image | None) -> str:
+    return ".txt" if capture is None else ".zip"
+
+
+def suggested_name(capture: Image.Image | None = None, now: float | None = None) -> str:
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
+    return f"{FILE_PREFIX}_{stamp}{suffix_for(capture)}"
+
+
+def write_diagnostics(path: Path, text: str, capture: Image.Image | None = None) -> Path:
+    """把诊断信息写到 path（扩展名不对时会自动改成 .zip / .txt），返回实际写入的路径。"""
+    suffix = suffix_for(capture)
+    if path.suffix.lower() != suffix:
+        path = path.with_name(path.name + suffix)
     # Windows 记事本对带 BOM 的 UTF-8 最友好，中文不会乱码
     data = text.replace("\n", "\r\n").encode("utf-8-sig")
     if capture is None:
-        path = _unique(folder / f"{FILE_PREFIX}_{stamp}.txt")
         path.write_bytes(data)
         return path
     png = io.BytesIO()
     capture.save(png, format="PNG")
-    path = _unique(folder / f"{FILE_PREFIX}_{stamp}.zip")
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(TEXT_NAME, data)
         zf.writestr(CAPTURE_NAME, png.getvalue())
     return path
+
+
+def export_diagnostics(text: str, capture: Image.Image | None = None, folder: Path | None = None,
+                       now: float | None = None) -> Path:
+    """不问路径，直接写到 folder（默认桌面）里，同名时自动加序号。"""
+    folder = folder or default_folder()
+    return write_diagnostics(_unique(folder / suggested_name(capture, now)), text, capture)
 
 
 def reveal_in_folder(path: Path) -> None:
