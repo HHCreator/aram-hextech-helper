@@ -13,6 +13,7 @@ from aram_helper import uninstall
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "src" / "aram_helper" / "assets" / "uninstall.ps1"
 BAT = ROOT / "packaging" / "uninstall.bat"
+SHORTCUT_BAT = ROOT / "packaging" / "create-shortcuts.bat"
 README = ROOT / "packaging" / "README-dist.txt"
 SPEC = ROOT / "packaging" / "AramHexHelper.spec"
 
@@ -32,10 +33,23 @@ def test_bat_is_ascii_and_calls_bundled_script():
     assert 'cd /d "%TEMP%"' in text             # 先离开程序文件夹，不然删不掉
 
 
+def test_shortcut_bat_is_ascii_and_calls_the_exe():
+    data = SHORTCUT_BAT.read_bytes()
+    text = data.decode("ascii")
+    assert 'start "" "%EXE%" --create-shortcuts %*' in text   # start：黑窗口马上关掉
+    assert "%~dp0AramHexHelper.exe" in text
+
+
+def test_script_removes_our_shortcuts():
+    script = SCRIPT.read_text(encoding="utf-8-sig")
+    # 程序建的快捷方式在当前用户的桌面和“开始”菜单（见 shortcuts.py），卸载脚本要找这两个地方
+    assert "GetFolderPath('Desktop')" in script and "GetFolderPath('Programs')" in script
+
+
 def test_script_deletes_only_what_the_spec_ships():
     spec = SPEC.read_text(encoding="utf-8")
     shipped = set(re.findall(r'"([^"]+\.(?:bat|txt))", "(?:ascii|utf-8-sig)"', spec))
-    assert shipped == {"卸载.bat", "使用说明.txt"}
+    assert shipped == {"创建快捷方式.bat", "卸载.bat", "使用说明.txt"}
     script = SCRIPT.read_text(encoding="utf-8-sig")
     own = re.search(r"\$OwnFiles = @\(([^)]*)\)", script).group(1)
     assert set(re.findall(r"'([^']+)'", own)) == shipped
@@ -57,7 +71,7 @@ def test_readme_mentions_uninstall_and_smartscreen():
     text = README.read_bytes()
     assert text.startswith(b"\xef\xbb\xbf")
     body = text.decode("utf-8-sig")
-    assert "卸载.bat" in body and "仍要运行" in body
+    assert "卸载.bat" in body and "仍要运行" in body and "创建快捷方式.bat" in body
 
 
 def test_command_waits_for_app_and_skips_question(tmp_path):

@@ -4,6 +4,7 @@
     python -m aram_helper lcu              # 检查能不能连上英雄联盟客户端
     python -m aram_helper data             # 分别试一下每个 ARAMKit 数据地址能不能用
     python -m aram_helper --self-test      # 检查界面和文字识别能不能正常加载
+    AramHexHelper.exe --create-shortcuts   # 在桌面和开始菜单创建快捷方式（“创建快捷方式.bat”调用的就是这个）
     python -m aram_helper tiers [--high] [--top 20]
     python -m aram_helper champ 亚索 [--stage 1] [--top 10]
     python -m aram_helper rate 亚索 泰坦的坚决 大力 属性叠属性 [--stage 2]
@@ -143,6 +144,10 @@ def main(argv: list[str] | None = None) -> int:
         from aram_helper.selftest import run as self_test
 
         return self_test()
+    from aram_helper import shortcuts
+
+    if shortcuts.CLI_FLAG in argv:
+        return shortcuts.command_line(argv)
     parser = argparse.ArgumentParser(prog="aram-helper", description="海克斯大乱斗助手")
     sub = parser.add_subparsers(dest="cmd")
 
