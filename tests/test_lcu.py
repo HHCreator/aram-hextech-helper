@@ -113,3 +113,31 @@ def test_client_errors_raise_lcu_error():
         _client(boom).gameflow_phase()
     with pytest.raises(LcuError):
         _client(lambda r: httpx.Response(500)).gameflow_phase()
+
+
+def test_locked_drive_is_skipped(monkeypatch, tmp_path):
+    """BitLocker 锁住的盘在 exists() 时会抛 OSError，不能让整个查找崩掉。"""
+    from pathlib import Path
+
+    real_stat = Path.stat
+
+    def stat(self, *args, **kwargs):
+        if str(self).startswith("D:"):
+            raise OSError("This drive is locked by BitLocker Drive Encryption")
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", stat)
+    monkeypatch.setattr(lcu.sys, "platform", "win32")
+    monkeypatch.setattr(lcu.string, "ascii_uppercase", "D")
+    assert lcu._dirs_from_drives() == []
+    assert lcu._exists(Path("D:\\")) is False
+    assert lcu._mtime(Path("D:\\x.log")) == 0.0
+
+
+def test_region_locale():
+    def handler(request):
+        assert request.url.path == "/riotclient/region-locale"
+        return httpx.Response(200, json={"locale": "en_US", "region": "NA", "webLanguage": "en"})
+
+    assert _client(handler).region_locale() == "en_US"
+    assert _client(lambda r: httpx.Response(404)).region_locale() is None

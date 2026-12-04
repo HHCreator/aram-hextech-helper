@@ -111,3 +111,74 @@ def test_versions_rechecked_after_ttl(fake):
 def test_missing_champion_detail_raises(fake):
     with pytest.raises(AramKitError):
         fake.client().champion_augments(999999)
+
+
+def test_name_locale_mapping():
+    from aram_helper.data import name_locale_for
+
+    assert name_locale_for("en_US") == "en-US"
+    assert name_locale_for("en_GB") == "en-US"
+    assert name_locale_for("zh_CN") == "zh-CN"
+    assert name_locale_for("zh_TW") == "zh-TW"
+    assert name_locale_for("zh_MY") == "zh-CN"
+    assert name_locale_for("ko_KR") == "ko-KR"
+    assert name_locale_for("pt_BR") == "pt-BR"
+    assert name_locale_for("de_DE") is None
+    assert name_locale_for("") is None
+
+
+def test_augment_names_in_other_language(fake):
+    client = fake.client()
+    assert client.augment_names("en-US")[1001] == "Titan's Resolve"
+    assert client.augment_names("zh-TW")[1001] == "泰坦的決意"
+    assert client.augment_names("zh-CN")[1001] == "泰坦的坚决"
+    with pytest.raises(AramKitError):
+        client.augment_names("de-DE")
+
+
+# ---- 大乱斗平衡调整、召唤师技能、加点、出装 -----------------------------------------
+
+
+def test_champion_balance(fake):
+    client = fake.client()
+    leblanc = client.champion_balance(7)
+    assert [(m.label, m.value_text, m.is_buff) for m in leblanc.modifiers] == [
+        ("技能急速", "+20", True),
+        ("造成伤害", "+10%", True),
+        ("承受伤害", "-10%", True),        # 少受伤害是加强
+    ]
+    akali = client.champion_balance(84)
+    assert [(c.key, c.ability) for c in akali.ability_changes] == [("P", "我流忍法！潜龙印"), ("R", "我流秘奥义！表里杀缭乱")]
+    assert akali.ability_changes[0].lines == ("法术强度系数改为 65%（原为 55%）。",)
+    rell = client.champion_balance(526)
+    assert [m.is_buff for m in rell.modifiers] == [False, False]
+    assert client.champion_balance(22).empty   # 艾希没有调整
+    assert client.champion_balance(999999).empty
+
+
+def test_champion_build(fake):
+    build = fake.client().champion_build(YASUO)
+    assert build.champion_win_rate == pytest.approx(0.5885)
+    flash_mark = build.summoners[0]
+    assert flash_mark.names == ("闪现", "标记") and flash_mark.ids == (4, 32)
+    assert flash_mark.win_rate == pytest.approx(0.5904) and flash_mark.pick_rate == pytest.approx(0.9316)
+    skills = build.skills[0]
+    assert skills.names == ("E", "Q", "W")
+    assert skills.gain(build.champion_win_rate) == pytest.approx(0.6189 - 0.5885)
+    core = build.core
+    assert core.archetype == "crit" and core.archetype_label == "暴击"
+    assert core.items.names == ("毁坏仪式", "育恩塔尔荒野箭", "死亡之舞")
+    assert core.items.win_rate == pytest.approx(0.6601)
+    assert core.starters.names == ("灵巧披风", "增幅典籍", "增幅典籍")
+    assert core.boots.names == ("暴食胫甲",)
+    assert [o.names for o in core.later] == [("振奋盔甲",), ("饮血剑",)]
+
+
+def test_stage_ratings_fall_back_to_that_stages_global_data(fake):
+    client = fake.client()
+    # 风语者的祝福：亚索没有这张卡的数据，用全英雄的；分阶段时用全英雄这一阶段的
+    assert client.rate_augments(YASUO, [1095])[0].win_rate == pytest.approx(0.5792)
+    stage2 = client.rate_augments(YASUO, [1095], stage=2)[0]
+    assert stage2.source == "global" and stage2.win_rate == pytest.approx(0.5909)
+    bee = client.rate_augments(YASUO, [3048], stage=2)[0]
+    assert bee.source == "champion" and bee.win_rate == pytest.approx(0.6742)

@@ -1,0 +1,58 @@
+{
+ "0": {
+  "name": "无鞋子",
+  "icon": "assets/item/no-boots-03c39c232a5a.webp"
+ },
+ "1018": {
+  "name": "灵巧披风",
+  "icon": "assets/item/1018-92b7410f86ee.webp"
+ },
+ "1052": {
+  "name": "增幅典籍",
+  "icon": "assets/item/1052-1e1d2dfc7338.webp"
+ },
+ "2022": {
+  "name": "荧尘",
+  "icon": "assets/item/2022-79fed0156777.webp"
+ },
+ "3006": {
+  "name": "狂战士胫甲",
+  "icon": "assets/item/3006-d954ceac7771.webp"
+ },
+ "3008": {
+  "name": "暴食胫甲",
+  "icon": "assets/item/3008-7ac06b7b0793.webp"
+ },
+ "3032": {
+  "name": "育恩塔尔荒野箭",
+  "icon": "assets/item/3032-967dee8ea4ca.webp"
+ },
+ "3046": {
+  "name": "幻影之舞",
+  "icon": "assets/item/3046-f2ae91b9527d.webp"
+ },
+ "3065": {
+  "name": "振奋盔甲",
+  "icon": "assets/item/3065-de4552fbe0bf.webp"
+ },
+ "3072": {
+  "name": "饮血剑",
+  "icon": "assets/item/3072-3fb1a08e47e0.webp"
+ },
+ "3113": {
+  "name": "以太精魂",
+  "icon": "assets/item/3113-4fe97dfc3843.webp"
+ },
+ "3153": {
+  "name": "破败王者之刃",
+  "icon": "assets/item/3153-36d7d980d54c.webp"
+ },
+ "6333": {
+  "name": "死亡之舞",
+  "icon": "assets/item/6333-2647b492690e.webp"
+ },
+ "123430": {
+  "name": "毁坏仪式",
+  "icon": "assets/item/123430-bdb415ba7940.webp"
+ }
+}

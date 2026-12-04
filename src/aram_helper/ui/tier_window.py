@@ -1,24 +1,25 @@
-"""选人阶段的置顶小窗：显示这局能拿到的英雄和各自的 tier。
+"""置顶小窗。
 
-独立的普通窗口，不嵌入、不改动客户端；可以拖动，右键菜单退出。
+- 选人时：这局能拿到的英雄和各自的 tier、大乱斗平衡调整；自己英雄的技能改动、召唤师技能和加点。
+- 对局中：自己英雄的技能加点和出装。
+
+独立的小窗口，不嵌入、不改动客户端和游戏；可以拖动；点它不会抢走游戏的焦点。
+点 × 只收起这一次（这次选人或这局游戏），右键菜单可以打开主窗口或退出。
 """
 
 from __future__ import annotations
 
+import html
+from collections import Counter
+
 from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QAction, QGuiApplication, QMouseEvent
-from PySide6.QtWidgets import (
-    QFrame,
-    QGridLayout,
-    QHBoxLayout,
-    QLabel,
-    QMenu,
-    QPushButton,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
 
-from aram_helper.game.watcher import Snapshot
+from aram_helper.data.models import ChampionBalance, OptionStat
+from aram_helper.game.champ_select import TierRow
+from aram_helper.game.guide import ChampionGuide
+from aram_helper.game.watcher import IN_GAME_PHASES, Snapshot
 
 TIER_COLORS = {
     "S": "#ff8a3d",
@@ -28,34 +29,241 @@ TIER_COLORS = {
     "D": "#8a93a6",
 }
 SOURCE_COLORS = {"mine": "#ffd166", "bench": "#9ad1ff", "teammate": "#c7c7d1"}
+BUFF_COLOR = "#3ec28f"
+NERF_COLOR = "#ff6b6b"
+DIM_COLOR = "#9aa3b5"
+WIDTH = 312
+# 英雄列表每行下面那一小行用简称，一行放得下
+SHORT_LABEL = {
+    "damageDealt": "输出",
+    "damageTaken": "承伤",
+    "abilityHaste": "急速",
+    "attackSpeed": "攻速",
+    "energyRegen": "回能",
+    "healing": "治疗",
+    "shielding": "护盾",
+    "tenacity": "韧性",
+}
+NO_DATA = "数据没加载出来，稍后自动重试"
 
-STYLE = """
-#panel {
+
+def _e(text: str) -> str:
+    return html.escape(text, quote=False)
+
+
+def _pct(value: float | None) -> str:
+    return "-" if value is None else f"{value * 100:.1f}%"
+
+
+def _keep(text: str) -> str:
+    """换行时不拆开这段字（中文默认每个字之间都能换行）。"""
+    return "\u2060".join("&nbsp;" if ch == " " else _e(ch) for ch in text)
+
+
+def _dim(text: str, size: int = 0) -> str:
+    font = f"; font-size:{size}px" if size else ""
+    return f'<span style="color:{DIM_COLOR}{font}">{text}</span>'
+
+
+def modifiers_html(balance: ChampionBalance, *, short: bool = False) -> str:
+    """整体数值调整，加强是绿色、削弱是红色，例如「造成伤害 +10% · 承受伤害 -10%」。
+    太长要换行时只在两项之间换。"""
+    parts = []
+    for m in balance.modifiers:
+        label = SHORT_LABEL.get(m.key, m.label) if short else m.label
+        color = BUFF_COLOR if m.is_buff else NERF_COLOR
+        parts.append(f'{_keep(label)}&nbsp;<span style="color:{color}">{_keep(m.value_text)}</span>')
+    return " · ".join(parts)
+
+
+def row_balance_html(balance: ChampionBalance) -> str:
+    """英雄列表里每行下面的一小行：整体调整（简称），加上哪些技能有改动。"""
+    parts = [modifiers_html(balance, short=True)] if balance.modifiers else []
+    if balance.ability_changes:
+        keys = " ".join(dict.fromkeys(c.key for c in balance.ability_changes if c.key))
+        parts.append(_keep(f"技能改动 {keys}" if keys else "有技能改动"))
+    return " · ".join(parts)
+
+
+def ability_changes_html(balance: ChampionBalance) -> str:
+    lines = []
+    for change in balance.ability_changes:
+        head = f"<b>{_e(change.key)}</b> {_e(change.ability)}".strip()
+        body = "".join(_e(line) for line in change.lines)
+        lines.append(f"{head}：{body}" if body else head)
+    return "<br>".join(lines)
+
+
+def items_text(names: tuple[str, ...], sep: str) -> str:
+    """装备名，重复的合并成「增幅典籍 ×2」，保持原来的先后顺序。"""
+    counts = Counter(names)
+    parts = [f"{name} ×{counts[name]}" if counts[name] > 1 else name for name in dict.fromkeys(names)]
+    return sep.join(parts)
+
+
+def stat_html(option: OptionStat, champion_win_rate: float | None, *, prefix: str = "") -> str:
+    """一种选择的胜率、选取率，以及比这个英雄的平均胜率高（绿）或低（红）多少。"""
+    parts = [prefix] if prefix else []
+    parts.append(f"胜率 {_pct(option.win_rate)}")
+    if option.pick_rate is not None:
+        parts.append(f"选取 {_pct(option.pick_rate)}")
+    text = " · ".join(_e(p) for p in parts)
+    gain = option.gain(champion_win_rate)
+    if gain is not None:
+        color = BUFF_COLOR if gain >= 0 else NERF_COLOR
+        text += f' · <span style="color:{color}">{gain * 100:+.1f}%</span>'
+    return _dim(text, 11)
+
+
+def _choice(option: OptionStat, value: str, base: float | None, prefix: str = "") -> str:
+    """加粗的推荐，下面一行小字是它的数据。"""
+    return f"<b>{_e(value)}</b><br>{stat_html(option, base, prefix=prefix)}"
+
+
+def table_html(rows: list[tuple[str, str]]) -> str:
+    """两列：左边灰色的小标题，右边内容（太长会在右边这一列里换行）。"""
+    cells = "".join(
+        f'<tr><td valign="top" style="color:{DIM_COLOR}; white-space:nowrap; padding-right:8px;'
+        f' padding-bottom:4px">{_e(label)}</td><td valign="top" style="padding-bottom:4px">{value}</td></tr>'
+        for label, value in rows
+    )
+    return f'<table width="100%" cellspacing="0" cellpadding="0">{cells}</table>' if rows else ""
+
+
+def champ_select_rows(guide: ChampionGuide) -> list[tuple[str, str]]:
+    """选人时自己英雄的详情：技能改动、召唤师技能、技能加点。"""
+    rows = []
+    if guide.balance.ability_changes:
+        rows.append(("技能改动", ability_changes_html(guide.balance)))
+    build = guide.build
+    if build is not None:
+        base = build.champion_win_rate
+        if build.summoners:
+            best = build.summoners[0]
+            rows.append(("召唤师技能", _choice(best, " + ".join(best.names), base)))
+        if build.skills:
+            best = build.skills[0]
+            rows.append(("技能加点", _choice(best, " > ".join(best.names), base)))
+    elif guide.error:
+        rows.append(("召唤师技能", _dim(NO_DATA)))
+    return rows
+
+
+def in_game_rows(guide: ChampionGuide) -> list[tuple[str, str]]:
+    """对局中的加点和出装，下面附上大乱斗调整。"""
+    rows = []
+    build = guide.build
+    if build is None:
+        rows.append(("出装加点", _dim(NO_DATA)))
+    else:
+        base = build.champion_win_rate
+        if build.skills:
+            best = build.skills[0]
+            rows.append(("技能加点", _choice(best, " > ".join(best.names), base)))
+        core = build.core
+        if core is not None:
+            if core.starters is not None and core.starters.names:
+                rows.append(("出门装", _e(items_text(core.starters.names, " + "))))
+            rows.append(("核心出装", _choice(core.items, items_text(core.items.names, " → "), base,
+                                             prefix=core.archetype_label)))
+            if core.boots is not None and core.boots.names:
+                rows.append(("鞋子", _e(core.boots.names[0])))
+            later = [o.names[0] for o in core.later if o.names]
+            if later:
+                rows.append(("之后常补", _e("、".join(later))))
+    if guide.balance.modifiers:
+        rows.append(("大乱斗调整", modifiers_html(guide.balance)))
+    if guide.balance.ability_changes:
+        rows.append(("技能改动", ability_changes_html(guide.balance)))
+    return rows
+
+
+STYLE = f"""
+#panel {{
     background: rgba(16, 20, 30, 225);
     border: 1px solid rgba(255, 255, 255, 40);
     border-radius: 10px;
-}
-QLabel { color: #e8ebf2; font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; }
-#title { font-size: 13px; font-weight: bold; }
-#status { font-size: 11px; color: #9aa3b5; }
-#footer { font-size: 10px; color: #6c7488; }
-#close { color: #9aa3b5; background: transparent; border: none; font-size: 14px; }
-#close:hover { color: #ffffff; }
+}}
+QLabel {{ color: #e8ebf2; font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; }}
+#title {{ font-size: 13px; font-weight: bold; }}
+#status {{ font-size: 11px; color: {DIM_COLOR}; }}
+#footer {{ font-size: 10px; color: #6c7488; }}
+#detail {{ font-size: 12px; }}
+#note {{ font-size: 11px; color: {DIM_COLOR}; }}
+#win {{ font-size: 12px; color: #c9cfdb; }}
+#line {{ background: rgba(255, 255, 255, 30); }}
+#close {{ color: {DIM_COLOR}; background: transparent; border: none; font-size: 14px; }}
+#close:hover {{ color: #ffffff; }}
 """
+
+
+def _row_widget(row: TierRow) -> QWidget:
+    """英雄列表的一行：tier、英雄名、胜率、来源；有平衡调整时下面再加一小行。"""
+    box = QWidget()
+    lines = QVBoxLayout(box)
+    lines.setContentsMargins(0, 0, 0, 0)
+    lines.setSpacing(0)
+
+    top = QHBoxLayout()
+    top.setSpacing(8)
+    badge = QLabel(row.tier or "?")
+    badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    badge.setFixedSize(24, 20)
+    badge.setStyleSheet(
+        f"background:{TIER_COLORS.get(row.tier, '#5a6275')}; color:#10141e; border-radius:4px;"
+        " font-weight:bold; font-size:12px;"
+    )
+    name = QLabel(row.name)
+    name.setStyleSheet("font-size:13px;" + (" font-weight:bold;" if row.source == "mine" else ""))
+    win = QLabel(_pct(row.win_rate))
+    win.setObjectName("win")
+    win.setFixedWidth(44)
+    win.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    tag = QLabel(row.source_label)
+    tag.setFixedWidth(26)
+    tag.setStyleSheet(f"font-size:11px; color:{SOURCE_COLORS.get(row.source, '#c7c7d1')};")
+    tag.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    top.addWidget(badge)
+    top.addWidget(name, 1)
+    top.addWidget(win)
+    top.addWidget(tag)
+    lines.addLayout(top)
+
+    balance = row_balance_html(row.balance)
+    if balance:
+        note = QLabel(balance)
+        note.setObjectName("note")
+        note.setTextFormat(Qt.TextFormat.RichText)
+        note.setWordWrap(True)
+        note.setContentsMargins(32, 1, 0, 0)   # 和英雄名对齐
+        lines.addWidget(note)
+    return box
 
 
 class TierWindow(QWidget):
     quit_requested = Signal()
+    hide_requested = Signal()
+    open_main_requested = Signal()
 
     def __init__(self) -> None:
-        super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
+        super().__init__(
+            None,
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
+            # 点它、拖它都不会把焦点从游戏或客户端抢走
+            | Qt.WindowType.WindowDoesNotAcceptFocus,
+        )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        # 弹出来时不抢客户端的焦点
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setWindowTitle("海克斯大乱斗助手")
         self.setStyleSheet(STYLE)
         self._drag_from: QPoint | None = None
 
         panel = QFrame(self)
         panel.setObjectName("panel")
+        self._panel = panel
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(panel)
@@ -65,14 +273,15 @@ class TierWindow(QWidget):
         layout.setSpacing(6)
 
         header = QHBoxLayout()
-        title = QLabel("海克斯大乱斗 · 英雄强度")
-        title.setObjectName("title")
+        self._title = QLabel()
+        self._title.setObjectName("title")
         close = QPushButton("×")
         close.setObjectName("close")
         close.setFixedSize(20, 20)
         close.setCursor(Qt.CursorShape.PointingHandCursor)
-        close.clicked.connect(self.quit_requested.emit)
-        header.addWidget(title)
+        close.setToolTip("收起小窗（下次选人、下局游戏还会出现）")
+        close.clicked.connect(self.hide_requested.emit)
+        header.addWidget(self._title)
         header.addStretch(1)
         header.addWidget(close)
         layout.addLayout(header)
@@ -82,64 +291,114 @@ class TierWindow(QWidget):
         self._status.setWordWrap(True)
         layout.addWidget(self._status)
 
-        self._grid_host = QWidget()
-        self._grid = QGridLayout(self._grid_host)
-        self._grid.setContentsMargins(0, 2, 0, 0)
-        self._grid.setHorizontalSpacing(10)
-        self._grid.setVerticalSpacing(4)
-        layout.addWidget(self._grid_host)
+        self._rows_host = QWidget()
+        self._rows = QVBoxLayout(self._rows_host)
+        self._rows.setContentsMargins(0, 2, 0, 0)
+        self._rows.setSpacing(4)
+        layout.addWidget(self._rows_host)
+
+        self._line = QFrame()
+        self._line.setObjectName("line")
+        self._line.setFixedHeight(1)
+        layout.addWidget(self._line)
+
+        self._heading = QLabel()
+        self._heading.setObjectName("title")
+        layout.addWidget(self._heading)
+
+        self._detail = QLabel()
+        self._detail.setObjectName("detail")
+        self._detail.setWordWrap(True)
+        self._detail.setTextFormat(Qt.TextFormat.RichText)
+        layout.addWidget(self._detail)
 
         self._footer = QLabel()
         self._footer.setObjectName("footer")
         layout.addWidget(self._footer)
 
-        self.setFixedWidth(260)
+        self.setFixedWidth(WIDTH)
+        self._shown: Snapshot | None = None
         self.show_snapshot(Snapshot(False, "", "正在启动…"))
 
     # ---- 显示 -----------------------------------------------------------
 
-    def _clear_grid(self) -> None:
-        while self._grid.count():
-            item = self._grid.takeAt(0)
-            if item.widget() is not None:
-                item.widget().deleteLater()
+    @property
+    def mode(self) -> str:
+        """现在显示的是什么：champ_select（英雄强度）、in_game（出装和加点）或空。"""
+        snap = self._shown
+        if snap is None:
+            return ""
+        if snap.in_champ_select:
+            return "champ_select"
+        if snap.phase in IN_GAME_PHASES and snap.guide is not None:
+            return "in_game"
+        return ""
 
     def show_snapshot(self, snap: Snapshot) -> None:
-        self._status.setText(snap.status)
-        self._clear_grid()
-        for i, row in enumerate(snap.rows):
-            color = TIER_COLORS.get(row.tier, "#5a6275")
-            badge = QLabel(row.tier or "?")
-            badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            badge.setFixedSize(24, 20)
-            badge.setStyleSheet(
-                f"background:{color}; color:#10141e; border-radius:4px; font-weight:bold; font-size:12px;"
-            )
-            name = QLabel(row.name)
-            name.setStyleSheet("font-size:13px;" + (" font-weight:bold;" if row.source == "mine" else ""))
-            win = QLabel("-" if row.win_rate is None else f"{row.win_rate * 100:.1f}%")
-            win.setStyleSheet("font-size:12px; color:#c9cfdb;")
-            win.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            tag = QLabel(row.source_label)
-            tag.setStyleSheet(f"font-size:11px; color:{SOURCE_COLORS.get(row.source, '#c7c7d1')};")
-            tag.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-            self._grid.addWidget(badge, i, 0)
-            self._grid.addWidget(name, i, 1)
-            self._grid.addWidget(win, i, 2)
-            self._grid.addWidget(tag, i, 3)
-        self._grid.setColumnStretch(1, 1)
-        self._grid_host.setVisible(bool(snap.rows))
-        footer = f"数据：ARAMKit {snap.data_version}" if snap.data_version else ""
+        if snap == self._shown:
+            return
+        self._shown = snap
+        if self.mode == "in_game":
+            self._show_in_game(snap.guide)
+            version = snap.guide.data_version
+        else:
+            self._show_champ_select(snap)
+            version = snap.data_version
+        footer = f"数据：ARAMKit {version}".strip() if version or snap.guide is not None else ""
         self._footer.setText(footer)
         self._footer.setVisible(bool(footer))
-        self.adjustSize()
+        self._fit()
+
+    def _set_rows(self, rows: tuple[TierRow, ...]) -> None:
+        while self._rows.count():
+            widget = self._rows.takeAt(0).widget()
+            if widget is not None:
+                widget.hide()
+                widget.deleteLater()
+        for row in rows:
+            self._rows.addWidget(_row_widget(row))
+        self._rows_host.setVisible(bool(rows))
+
+    def _set_detail(self, heading: str, rows: list[tuple[str, str]]) -> None:
+        self._heading.setText(heading)
+        self._heading.setVisible(bool(heading and rows))
+        self._detail.setText(table_html(rows))
+        self._detail.setVisible(bool(rows))
+        self._line.setVisible(bool(rows) and self._rows_host.isVisibleTo(self))
+
+    def _show_in_game(self, guide: ChampionGuide) -> None:
+        self._title.setText(f"海克斯大乱斗 · {guide.name}")
+        tier = f"{guide.tier} 级 · " if guide.tier else ""
+        self._status.setText(f"{tier}胜率 {_pct(guide.win_rate)}")
+        self._set_rows(())
+        self._set_detail("", in_game_rows(guide))
+
+    def _show_champ_select(self, snap: Snapshot) -> None:
+        self._title.setText("海克斯大乱斗 · 英雄强度")
+        self._status.setText(snap.status)
+        self._set_rows(snap.rows)
+        guide = snap.guide
+        self._set_detail(guide.name if guide else "", champ_select_rows(guide) if guide else [])
+
+    def _fit(self) -> None:
+        """按内容定高度。会换行的文字要按窗口的实际宽度来算，adjustSize 算不准。"""
+        # 各层布局会缓存算过的高度，窗口没显示时 Qt 不会自动让它们作废，这里手动作废
+        self._rows_host.updateGeometry()
+        self._panel.updateGeometry()
+        layout = self.layout()
+        layout.activate()
+        if layout.hasHeightForWidth():
+            height = layout.totalHeightForWidth(WIDTH)
+        else:
+            height = layout.totalSizeHint().height()
+        self.resize(WIDTH, height)
 
     def move_to_default_position(self) -> None:
         screen = QGuiApplication.primaryScreen()
         if screen is None:
             return
         area = screen.availableGeometry()
-        self.adjustSize()
+        self._fit()
         self.move(area.right() - self.width() - 24, area.top() + 120)
 
     # ---- 拖动和右键菜单 --------------------------------------------------
@@ -160,7 +419,12 @@ class TierWindow(QWidget):
 
     def contextMenuEvent(self, event) -> None:
         menu = QMenu(self)
-        quit_action = QAction("退出", menu)
-        quit_action.triggered.connect(self.quit_requested.emit)
-        menu.addAction(quit_action)
+        for text, signal in (
+            ("打开主窗口", self.open_main_requested),
+            ("收起小窗", self.hide_requested),
+            ("退出", self.quit_requested),
+        ):
+            action = QAction(text, menu)
+            action.triggered.connect(signal.emit)
+            menu.addAction(action)
         menu.exec(event.globalPos())

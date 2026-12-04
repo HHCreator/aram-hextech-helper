@@ -1,7 +1,8 @@
 """程序入口。
 
-    python -m aram_helper                  # 打开选人 tier 小窗（默认）
+    python -m aram_helper                  # 打开主窗口（默认；打包后的 exe 双击就是这个）
     python -m aram_helper lcu              # 检查能不能连上英雄联盟客户端
+    python -m aram_helper --self-test      # 检查界面和文字识别能不能正常加载
     python -m aram_helper tiers [--high] [--top 20]
     python -m aram_helper champ 亚索 [--stage 1] [--top 10]
     python -m aram_helper rate 亚索 泰坦的坚决 大力 属性叠属性 [--stage 2]
@@ -13,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from aram_helper.data import AramKitClient, AramKitError, AugmentIndex
@@ -89,6 +91,7 @@ def cmd_lcu(args: argparse.Namespace) -> int:
     print(f"找到客户端：端口 {creds.port}，来源 {creds.source}")
     client = LcuClient(creds)
     try:
+        print(f"客户端语言：{client.region_locale() or '未知'}")
         phase = client.gameflow_phase()
         print(f"当前阶段：{phase}")
         queue = parse_queue(client.gameflow_session())
@@ -107,12 +110,20 @@ def cmd_lcu(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    for stream in ("stdout", "stderr"):
+        if getattr(sys, stream) is None:  # 打包成窗口程序时没有控制台，第三方库 print 时不能崩
+            setattr(sys, stream, open(os.devnull, "w", encoding="utf-8"))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    if "--self-test" in argv:
+        from aram_helper.selftest import run as self_test
+
+        return self_test()
     parser = argparse.ArgumentParser(prog="aram-helper", description="海克斯大乱斗助手")
     sub = parser.add_subparsers(dest="cmd")
 
-    sub.add_parser("gui", help="打开选人 tier 小窗（默认）")
+    sub.add_parser("gui", help="打开主窗口（默认）")
     sub.add_parser("lcu", help="检查能不能连上英雄联盟客户端")
 
     p = sub.add_parser("tiers", help="英雄 tier 排行")

@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from aram_helper.data.models import ChampionTier
+from aram_helper.data.models import ChampionBalance, ChampionTier
 
 # 海克斯大乱斗的队列 id / 模式名（参考 hex-helper、aramgg_client）
 MAYHEM_QUEUE_IDS = frozenset({2400, 2401, 2402})
@@ -84,14 +84,20 @@ class TierRow:
     rank: int | None
     win_rate: float | None
     source: str        # mine / bench / teammate
+    balance: ChampionBalance = ChampionBalance()   # 大乱斗平衡调整
 
     @property
     def source_label(self) -> str:
         return SOURCE_LABEL.get(self.source, self.source)
 
 
-def build_rows(state: ChampSelectState, tiers: Mapping[int, ChampionTier]) -> list[TierRow]:
+def build_rows(
+    state: ChampSelectState,
+    tiers: Mapping[int, ChampionTier],
+    balances: Mapping[int, ChampionBalance] | None = None,
+) -> list[TierRow]:
     """生成要显示的行：自己的英雄放第一行，其余按胜率从高到低。"""
+    balances = balances or {}
     sources: dict[int, str] = {}
     if state.my_champion_id:
         sources[state.my_champion_id] = "mine"
@@ -106,9 +112,10 @@ def build_rows(state: ChampSelectState, tiers: Mapping[int, ChampionTier]) -> li
         if tier is not None:
             # ARAMKit 的 name 是称号（疾风剑豪），title 是英雄名（亚索）
             rows.append(TierRow(cid, tier.champion.title, tier.champion.name, tier.tier,
-                                tier.rank, tier.win_rate, source))
+                                tier.rank, tier.win_rate, source, balances.get(cid, ChampionBalance())))
         else:
-            rows.append(TierRow(cid, f"英雄 {cid}", "", "", None, None, source))
+            rows.append(TierRow(cid, f"英雄 {cid}", "", "", None, None, source,
+                                balances.get(cid, ChampionBalance())))
 
     def key(row: TierRow) -> tuple:
         return (row.source != "mine", -(row.win_rate if row.win_rate is not None else -1), _SOURCE_ORDER[row.source])

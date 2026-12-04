@@ -1,0 +1,92 @@
+"""打包后的自检：`AramHexHelper.exe --self-test`。
+
+在没有界面的环境里（GitHub Actions）检查 exe 里该带的东西都带上了：
+界面能建出来、图标能读到、文字识别模型能加载并认出一行英文。不联网，不写任何文件
+（除非设置了 ARAM_HELPER_SELFTEST_REPORT，把结果写到那个文件里方便 CI 查看）。
+返回 0 表示通过。
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+import traceback
+
+
+def _checks(report: list[str]) -> None:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PIL import Image, ImageDraw, ImageFont
+    from PySide6.QtWidgets import QApplication
+
+    from aram_helper import __version__
+    from aram_helper.game.augment_watcher import AugmentSnapshot
+    from aram_helper.game.watcher import Snapshot
+    from aram_helper.ui.app import HelperApp
+    from aram_helper.ui.icon import app_icon
+    from aram_helper.vision.ocr import create_engine
+
+    report.append(f"版本 {__version__}，Python {sys.version.split()[0]}，frozen={getattr(sys, 'frozen', False)}")
+
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    if app_icon().isNull():
+        raise RuntimeError("图标没打包进去")
+    from aram_helper.data.models import ChampionBuild, CoreBuild, OptionStat
+    from aram_helper.game.guide import ChampionGuide
+
+    helper = HelperApp(app, start_worker=False)
+    helper.on_snapshot(Snapshot(True, "ChampSelect", "选人中"))
+    build = ChampionBuild(157, 0.5885, skills=(OptionStat(("E", "Q", "W"), 0.6189, 0.1712),),
+                          core=CoreBuild("crit", OptionStat(("毁坏仪式", "育恩塔尔荒野箭", "死亡之舞"), 0.6601, 0.246)))
+    guide = ChampionGuide(157, "亚索", "S", 0.5885, build=build)
+    helper.on_snapshot(Snapshot(True, "InProgress", "对局进行中", locale="en_US", guide=guide))
+    if helper.tier.mode != "in_game" or not helper.tier.isVisible():
+        raise RuntimeError("局内的出装小窗没显示出来")
+    helper.on_augments(AugmentSnapshot(note="自检"))
+    report.append("界面：主窗口、选人小窗、局内出装小窗、悬浮层都能创建")
+
+    from aram_helper.priority import yield_to_game
+    from aram_helper.vision.screen import Rect, make_grabber
+
+    report.append(f"让着游戏：{'、'.join(yield_to_game()) or '不支持（不是 Windows）'}")
+    if sys.platform == "win32":
+        try:
+            grabber = make_grabber()
+            try:
+                shot = grabber.grab(Rect(0, 0, 32, 16))
+            finally:
+                grabber.close()
+            report.append(f"截图：{type(grabber).__name__} 正常，{shot.size}")
+        except Exception as exc:  # 没有桌面的环境里截不到图，不算打包问题
+            report.append(f"截图：失败（{exc}）")
+
+    started = time.monotonic()
+    engine = create_engine()
+    report.append(f"文字识别引擎：{engine.name}，加载 {time.monotonic() - started:.1f} 秒")
+    image = Image.new("RGB", (640, 120), (24, 28, 40))
+    font = ImageFont.load_default(size=44)
+    ImageDraw.Draw(image).text((30, 30), "Bouncing Bees", font=font, fill=(240, 230, 210))
+    started = time.monotonic()
+    text = " ".join(line.text for line in engine.recognize(image))
+    report.append(f"识别测试图：{text!r}，{time.monotonic() - started:.2f} 秒")
+    if "bouncing" not in text.lower():
+        raise RuntimeError("文字识别没认出测试图里的英文")
+
+
+def run() -> int:
+    report: list[str] = []
+    code = 0
+    try:
+        _checks(report)
+        report.append("自检通过")
+    except Exception:
+        report.append("自检失败：\n" + traceback.format_exc())
+        code = 1
+    text = "\n".join(report)
+    path = os.environ.get("ARAM_HELPER_SELFTEST_REPORT")
+    if path:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+    if sys.stdout is not None:
+        print(text)
+    return code

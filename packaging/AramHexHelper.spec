@@ -1,0 +1,93 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""把程序打包成一个文件夹（里面是 AramHexHelper.exe 和它需要的库）。
+
+    py -m pip install -e ".[build]"
+    py -m PyInstaller packaging/AramHexHelper.spec --noconfirm
+
+结果在 dist/AramHexHelper/。不用单文件模式：单文件每次启动都要先解压到临时目录，
+启动慢，也更容易被杀毒软件误报。
+"""
+
+import importlib.util
+import os
+
+import yaml
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
+
+ROOT = os.path.dirname(SPECPATH)
+SRC = os.path.join(ROOT, "src")
+
+# 老版本的 RapidOCR（1.2.x）把自己的目录加进 sys.path，再按 config.yaml 里的
+# module_name 动态导入 ch_ppocr_v3_det 这类顶层模块，PyInstaller 分析不到，要手动加上。
+OCR_DIR = os.path.dirname(importlib.util.find_spec("rapidocr_onnxruntime").origin)
+ocr_modules = collect_submodules("rapidocr_onnxruntime")
+with open(os.path.join(OCR_DIR, "config.yaml"), encoding="utf-8") as f:
+    ocr_config = yaml.safe_load(f) or {}
+for section in ("Det", "Cls", "Rec"):
+    name = (ocr_config.get(section) or {}).get("module_name")
+    if name and os.path.isdir(os.path.join(OCR_DIR, name)):
+        ocr_modules.append(name)
+
+datas = [
+    (os.path.join(SRC, "aram_helper", "assets"), os.path.join("aram_helper", "assets")),
+    # RapidOCR 的模型（.onnx）和配置文件放在它自己的包目录里
+    *collect_data_files("rapidocr_onnxruntime"),
+]
+binaries = collect_dynamic_libs("onnxruntime")
+
+# 用不到的大模块，不打进去
+excludes = [
+    "tkinter", "matplotlib", "IPython", "pytest", "setuptools", "pip",
+    "PySide6.QtWebEngineCore", "PySide6.QtWebEngineWidgets", "PySide6.QtWebEngineQuick",
+    "PySide6.Qt3DCore", "PySide6.Qt3DRender", "PySide6.QtQuick", "PySide6.QtQml",
+    "PySide6.QtMultimedia", "PySide6.QtCharts", "PySide6.QtDataVisualization",
+    "PySide6.QtPdf", "PySide6.QtSql", "PySide6.QtTest",
+]
+
+a = Analysis(
+    [os.path.join(SPECPATH, "launcher.py")],
+    pathex=[SRC, OCR_DIR],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=["aram_helper.selftest", *ocr_modules],
+    excludes=excludes,
+    noarchive=False,
+)
+
+# 会被顺带收进来、但用不到的大文件：软件渲染的 OpenGL、视频解码、Qt 自带翻译、
+# 虚拟键盘输入法插件（会连带 QtQuick / QML）、PDF 图片插件。
+DROP = (
+    "opengl32sw",
+    "opencv_videoio_ffmpeg",
+    "/translations/",
+    "qtvirtualkeyboard",
+    "qt6virtualkeyboard",
+    "qt6quick",
+    "qt6qml",
+    "qt6pdf",
+    "/imageformats/qpdf",
+)
+
+
+def _keep(entry):
+    name = entry[0].replace("\\", "/").lower()
+    return not any(part in name for part in DROP)
+
+
+a.binaries = [e for e in a.binaries if _keep(e)]
+a.datas = [e for e in a.datas if _keep(e)]
+
+pyz = PYZ(a.pure)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="AramHexHelper",
+    icon=os.path.join(SRC, "aram_helper", "assets", "icon.png"),
+    console=False,   # 窗口程序，不弹黑色命令行
+    upx=False,       # 压缩壳容易被杀毒软件误报
+    uac_admin=False,  # 不需要管理员权限
+)
+coll = COLLECT(exe, a.binaries, a.datas, name="AramHexHelper", upx=False)

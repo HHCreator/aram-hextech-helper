@@ -1,0 +1,418 @@
+"""对局中：截屏识别海克斯选择界面，并给每张卡打分。不依赖 Qt，方便测试。
+
+文字识别比较耗 CPU，所以控制节奏：
+- 没看到海克斯卡片时，最多每 IDLE_OCR_S 秒识别一次；
+- 卡片在屏幕上时，每次只截图对比几张卡的标题区域（很便宜），标题变了（刷新、选完关掉）
+  才马上重新识别；没变就沿用上次的结果，最多 REFRESH_S 秒强制重新识别一次。
+  某张卡正在刷新、暂时认不出时，继续盯着它的位置，等它的标题出来再马上识别。
+
+一局里有四次海克斯选择：开局一次，之后到 7、11、15 级各一次（到了等级要等下次阵亡时才选）。
+ARAMKit 把它们叫“阶段 1~4”，同一个海克斯在不同阶段拿，胜率可能不一样，所以每张卡同时给出
+全阶段和当前阶段的数据。当前是第几次选择：数这局出现过几次选择界面（同一次里刷新卡片不算），
+再用选择界面出现时的等级封顶（程序在对局中途才打开时，按等级推算）。
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+import numpy as np
+from PIL import Image, ImageStat
+
+from aram_helper.data import AramKitClient, AramKitError, AugmentIndex, name_locale_for
+from aram_helper.data.models import AugmentRating
+from aram_helper.game.live_client import LiveClient, champion_id_from_key
+from aram_helper.vision.augment_detector import TITLE_BAND, detect_cards, ocr_scale, unscale_lines
+from aram_helper.vision.ocr import OcrLine
+from aram_helper.vision.ocr import OcrEngine, OcrUnavailable, create_engine
+from aram_helper.vision.screen import GameWindow, Rect, ScreenGrabber, find_game_window, make_grabber
+
+logger = logging.getLogger(__name__)
+
+# 一张卡都认不出时，继续显示上一次结果的时间（偶尔一帧没认出来时悬浮层不闪；
+# 选完海克斯、卡片消失后，悬浮层最多多停这么久）
+HOLD_S = 0.5
+# 没看到卡片时，两次识别至少隔这么久
+IDLE_OCR_S = 1.0
+# 认出的卡比这次选择界面见过的少（比如刷新动画还没放完）时，至少隔这么久再识别一次
+MISSING_RESCAN_S = 0.5
+# 卡片在屏幕上、标题也没变时，最多隔这么久强制重新识别一次
+REFRESH_S = 2.0
+# 向游戏查询自己用的英雄失败后，隔这么久再问（这个接口由游戏进程提供，不要频繁问）
+LIVE_RETRY_S = 5.0
+# 开局选一次海克斯，之后到这几个等级各选一次
+STAGE_LEVELS = (7, 11, 15)
+MAX_STAGE = 1 + len(STAGE_LEVELS)
+# 选择界面被挡住（比如按了 Tab 看比分）后这么久之内又出现同样的卡，算同一次选择
+RESUME_S = 20.0
+# 标题区域缩略图（灰度 0~255）平均差超过这个值，就认为标题变了
+TITLE_CHANGE = 8.0
+_THUMB = (32, 8)
+# 不知道游戏语言时，同时认这几种语言的名称
+FALLBACK_NAME_LOCALES = ("zh-TW", "en-US")
+# 默认的文字识别模型只认得中文和英文
+OCR_READABLE_LOCALES = ("zh-CN", "zh-TW", "en-US")
+LOCALE_LABEL = {"zh-CN": "简体中文", "zh-TW": "繁体中文", "en-US": "英文", "ja-JP": "日文", "ko-KR": "韩文", "pt-BR": "葡萄牙文"}
+# 截图里最亮的像素都不超过这个值，就认为截到的是黑屏（独占全屏时常见）
+BLACK_FRAME_MAX = 16
+
+
+def earned_stages(level: int) -> int:
+    """到这个等级为止，一共能选几次海克斯。"""
+    return 1 + sum(level >= threshold for threshold in STAGE_LEVELS)
+
+
+def is_black_frame(image: Image.Image) -> bool:
+    return ImageStat.Stat(image.convert("L")).extrema[0][1] <= BLACK_FRAME_MAX
+
+
+def title_box(line: OcrLine, width: int, height: int) -> tuple[int, int, int, int]:
+    """标题周围的一块区域（截图里的像素坐标），左右放宽一些，刷新后名字变长也在里面。"""
+    half = max(line.w * 0.6, width * 0.03)
+    x0, x1 = max(0, round(line.cx - half)), min(width, round(line.cx + half))
+    y0, y1 = max(0, round(line.y - line.h * 0.2)), min(height, round(line.y + line.h * 1.2))
+    return x0, y0, x1, y1
+
+
+def _same_column(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> bool:
+    """两块标题区域左右有重叠，就是同一张卡的位置。"""
+    return a[0] < b[2] and b[0] < a[2]
+
+
+def thumbnail(image: Image.Image, box: tuple[int, int, int, int]) -> np.ndarray:
+    x0, y0, x1, y1 = box
+    if x1 <= x0 or y1 <= y0:
+        return np.zeros((_THUMB[1], _THUMB[0]), dtype=np.float32)
+    small = image.crop(box).convert("L").resize(_THUMB, Image.BILINEAR)
+    return np.asarray(small, dtype=np.float32)
+
+
+@dataclass(frozen=True)
+class CardView:
+    rating: AugmentRating                       # 全阶段数据
+    title_rect: Rect                            # 卡片标题在屏幕上的位置（物理像素）
+    alternatives: tuple[str, ...] = ()          # 只差标点、分不清时的其他候选名称
+    stage_rating: AugmentRating | None = None   # 当前阶段的数据
+
+
+@dataclass(frozen=True)
+class AugmentSnapshot:
+    champion_id: int = 0
+    game_rect: Rect | None = None
+    cards: tuple[CardView, ...] = ()
+    note: str = ""
+    champion_name: str = ""
+    ocr_lines: tuple[str, ...] = ()   # 这次截图里认出的所有文字，给主窗口显示、排查问题用
+    stage: int = 0                    # 这局第几次选海克斯（1~4），不知道时为 0
+    # 最近一次拿去识别的截图（游戏画面中间放海克斯标题的一条），只放内存里，导出诊断信息时用
+    capture: Image.Image | None = field(default=None, compare=False, repr=False)
+
+    @property
+    def visible(self) -> bool:
+        return bool(self.cards) and self.game_rect is not None
+
+
+class AugmentWatcher:
+    def __init__(
+        self,
+        aramkit: AramKitClient,
+        *,
+        find_window: Callable[[], GameWindow | None] = find_game_window,
+        make_grabber: Callable[[], ScreenGrabber] = make_grabber,
+        make_engine: Callable[[], OcrEngine] = create_engine,
+        make_live_client: Callable[[], LiveClient] = LiveClient,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._aramkit = aramkit
+        self._find_window = find_window
+        self._make_grabber = make_grabber
+        self._make_engine = make_engine
+        self._make_live_client = make_live_client
+        self._clock = clock
+        self._grabber: ScreenGrabber | None = None
+        self._engine: OcrEngine | None = None
+        self._engine_error = ""
+        self._live: LiveClient | None = None
+        self._index: AugmentIndex | None = None
+        self._index_key: tuple[str, tuple[str, ...]] = ("", ())
+        self._live_champion = 0
+        self._live_tried_at = float("-inf")
+        self._last: AugmentSnapshot | None = None      # 正在显示的卡片
+        self._last_at = float("-inf")                    # 上次认出卡片的时间
+        self._last_ocr_at = float("-inf")
+        self._idle: AugmentSnapshot | None = None      # 上次没认出卡片时的结果
+        self._expected = 0                               # 这次选择界面最多认出过几张卡
+        self._prints: list[tuple[tuple[int, int, int, int], np.ndarray]] = []
+        self._last_note = ""
+        self._last_logged_cards: tuple[int, ...] = ()
+        self.ocr_count = 0                               # 一共识别了几次（测试和诊断用）
+        # 这局的海克斯选择次数
+        self._picks_done = 0                             # 已经选完几次
+        self._screen_ids: frozenset[int] = frozenset()   # 当前这次选择界面里出现过的海克斯
+        self._screen_stage = 0
+        self._prev_screen_ids: frozenset[int] = frozenset()
+        self._prev_screen_end = float("-inf")
+        self._seen_screen = False                        # 这局是否已经见过选择界面
+
+    # ---- 准备 -----------------------------------------------------------
+
+    def _ensure_engine(self) -> OcrEngine | None:
+        if self._engine is None and not self._engine_error:
+            started = time.monotonic()
+            try:
+                self._engine = self._make_engine()
+            except OcrUnavailable as exc:
+                self._engine_error = str(exc)
+                logger.warning("文字识别不可用：%s", exc)
+            else:
+                logger.info("文字识别引擎已加载：%s（%.1f 秒）", self._engine.name, time.monotonic() - started)
+        return self._engine
+
+    @staticmethod
+    def _name_locales(game_locale: str) -> tuple[str, ...]:
+        """除了中文名称以外，还要认哪些语言的名称。"""
+        wanted = name_locale_for(game_locale)
+        if wanted is None:
+            return FALLBACK_NAME_LOCALES
+        return () if wanted == "zh-CN" else (wanted,)
+
+    def _ensure_index(self, game_locale: str) -> AugmentIndex:
+        key = (self._aramkit.version().version, self._name_locales(game_locale))
+        if self._index is None or key != self._index_key:
+            catalog = self._aramkit.augments()
+            extra = []
+            for locale in key[1]:
+                try:
+                    names = self._aramkit.augment_names(locale)
+                except AramKitError as exc:
+                    logger.warning("读取 %s 海克斯名称失败：%s", locale, exc)
+                    continue
+                extra.extend((name, catalog[aid]) for aid, name in names.items() if aid in catalog)
+            self._index = AugmentIndex(catalog.values(), extra)
+            self._index_key = key
+            langs = "、".join(LOCALE_LABEL.get(loc, loc) for loc in ("zh-CN", *key[1]))
+            logger.info("海克斯名称已加载：%d 个（%s）", len(self._index), langs)
+        return self._index
+
+    def _champion(self, hint: int) -> int:
+        if hint:
+            return hint
+        if not self._live_champion:
+            now = self._clock()
+            if now - self._live_tried_at < LIVE_RETRY_S:
+                return 0
+            self._live_tried_at = now
+            if self._live is None:
+                self._live = self._make_live_client()
+            key = self._live.active_champion_key()
+            self._live_champion = champion_id_from_key(key, self._aramkit.champions())
+        return self._live_champion
+
+    @property
+    def live_champion_id(self) -> int:
+        """从游戏接口查到的自己的英雄（程序在对局中途才打开时用），不知道时为 0。"""
+        return self._live_champion
+
+    def _level(self) -> int | None:
+        try:
+            if self._live is None:
+                self._live = self._make_live_client()
+            return self._live.active_level()
+        except Exception as exc:  # 查不到等级不影响识别
+            logger.info("查询等级失败：%s", exc)
+            return None
+
+    def _stage_for(self, ids: frozenset[int], now: float) -> int:
+        """这次认出的卡属于这局第几次选择。"""
+        if self._screen_ids:
+            if ids & self._screen_ids or len(ids) < 2:
+                self._screen_ids |= ids          # 同一次选择，只是刷新了其中一张
+                return self._screen_stage
+            self._picks_done += 1                # 整组都换了：上一次已经选完，接着是下一次
+        elif self._prev_screen_ids:
+            if ids & self._prev_screen_ids and now - self._prev_screen_end < RESUME_S:
+                self._screen_ids = self._prev_screen_ids | ids   # 刚才被挡住了，还是那一次
+                self._prev_screen_ids = frozenset()
+                return self._screen_stage
+            self._picks_done += 1
+        self._prev_screen_ids = frozenset()
+        self._screen_ids = ids
+        stage = self._picks_done + 1
+        level = self._level()
+        if level is not None:
+            earned = earned_stages(level)
+            if not self._seen_screen and earned > 1:
+                # 这局第一次见到选择界面就已经过了 7 级：程序是中途打开的，按前面几次都选过了算
+                stage = earned
+            stage = min(stage, earned)
+        self._seen_screen = True
+        self._screen_stage = max(1, min(MAX_STAGE, stage))
+        self._picks_done = self._screen_stage - 1
+        logger.info("第 %d 次选择海克斯%s", self._screen_stage, f"（{level} 级）" if level else "")
+        return self._screen_stage
+
+    # ---- 每次轮询 -------------------------------------------------------
+
+    def poll(self, champion_hint: int = 0, locale: str = "") -> AugmentSnapshot:
+        snap = self._poll(champion_hint, locale)
+        if snap.note != self._last_note:
+            if snap.note:
+                logger.info("海克斯识别：%s", snap.note)
+            self._last_note = snap.note
+        ids = tuple(c.rating.augment.id for c in snap.cards)
+        if ids and ids != self._last_logged_cards:
+            logger.info("认出海克斯：%s", "、".join(c.rating.augment.name for c in snap.cards))
+        self._last_logged_cards = ids
+        return snap
+
+    def _champion_name(self, champion_id: int) -> str:
+        try:
+            info = self._aramkit.champions().get(champion_id)
+        except AramKitError:
+            return ""
+        # ARAMKit 的 title 才是英雄名（亚索），name 是称号（疾风剑豪）
+        return info.title or info.name if info else ""
+
+    def _poll(self, champion_hint: int, locale: str) -> AugmentSnapshot:
+        window = self._find_window()
+        if window is None:
+            return AugmentSnapshot(note="找不到游戏窗口（请把游戏设成无边框或窗口模式）")
+        if not window.foreground:
+            return AugmentSnapshot(game_rect=window.rect, note="游戏不在前台，暂停识别")
+        name_locale = name_locale_for(locale)
+        if name_locale is not None and name_locale not in OCR_READABLE_LOCALES:
+            label = LOCALE_LABEL.get(name_locale, locale)
+            return AugmentSnapshot(game_rect=window.rect, note=f"暂时认不了{label}的海克斯名称，请把游戏语言改成中文或英文")
+        engine = self._ensure_engine()
+        if engine is None:
+            return AugmentSnapshot(game_rect=window.rect, note=f"文字识别不可用：{self._engine_error}")
+        try:
+            champion = self._champion(champion_hint)
+            index = self._ensure_index(locale)
+        except AramKitError as exc:
+            return AugmentSnapshot(game_rect=window.rect, note=f"ARAMKit 数据加载失败：{exc}")
+        if not champion:
+            return AugmentSnapshot(game_rect=window.rect, note="还不知道你用的英雄")
+        champion_name = self._champion_name(champion)
+
+        band = window.rect.sub(*TITLE_BAND)
+        now = self._clock()
+        showing = self._last is not None and self._last.game_rect == window.rect
+        idle = self._idle
+        if (not showing and idle is not None and idle.game_rect == window.rect and idle.champion_id == champion
+                and now - self._last_ocr_at < IDLE_OCR_S):
+            return idle
+        try:
+            if self._grabber is None:
+                self._grabber = self._make_grabber()
+            image = self._grabber.grab(band)
+        except Exception as exc:  # 锁屏、弹出管理员权限确认框时截不到图
+            self._close_grabber()
+            return AugmentSnapshot(game_rect=window.rect, note=f"截图失败：{exc}")
+        if showing and not self._should_rescan(image, now):
+            return self._last
+
+        self._last_ocr_at = now
+        if is_black_frame(image):
+            self._forget_cards(now)
+            self._idle = AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
+                                         note="截到的画面是黑的，请把游戏设成无边框模式", capture=image)
+            return self._idle
+        scale = ocr_scale(window.rect.height)
+        ocr_image = image
+        if scale > 1.0:
+            ocr_image = image.resize((round(image.width * scale), round(image.height * scale)), Image.BICUBIC)
+        lines = unscale_lines(engine.recognize(ocr_image), scale)
+        self.ocr_count += 1
+        ocr_text = tuple(line.text for line in lines)
+        cards = detect_cards(lines, index, band.height)
+
+        if not cards:
+            if self._last is not None and now - self._last_at < HOLD_S:
+                return self._last
+            self._forget_cards(now)
+            self._idle = AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
+                                         ocr_lines=ocr_text, capture=image)
+            return self._idle
+
+        ids = [c.match.augment.id for c in cards]
+        stage = self._stage_for(frozenset(ids), now)
+        try:
+            ratings = self._aramkit.rate_augments(champion, ids)
+            stage_ratings = self._aramkit.rate_augments(champion, ids, stage=stage)
+        except AramKitError as exc:
+            return AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
+                                   note=f"ARAMKit 数据加载失败：{exc}")
+        views = []
+        for card, rating, stage_rating in zip(cards, ratings, stage_ratings):
+            line = card.line
+            rect = Rect(band.left + round(line.x), band.top + round(line.y), round(line.w), round(line.h))
+            others = tuple(a.name for a in card.match.candidates if a.id != card.match.augment.id)
+            views.append(CardView(rating, rect, others, stage_rating))
+        snap = AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
+                               cards=tuple(views), ocr_lines=ocr_text, stage=stage, capture=image)
+        if self._last is not None and snap.cards == self._last.cards:
+            snap = self._last  # 内容没变就沿用原来的对象，界面不用重画
+        self._expected = max(self._expected, len(cards))
+        boxes = [title_box(card.line, image.width, image.height) for card in cards]
+        # 这次没认出来的卡（比如正在播刷新动画）也继续盯着它原来的位置，它的标题一出来就重新识别
+        boxes += [box for box, _ in self._prints if not any(_same_column(box, b) for b in boxes)]
+        self._prints = [(box, thumbnail(image, box)) for box in boxes]
+        self._last, self._last_at, self._idle = snap, now, None
+        return snap
+
+    def _should_rescan(self, image: Image.Image, now: float) -> bool:
+        """卡片在屏幕上时，这次要不要重新识别。"""
+        since = now - self._last_ocr_at
+        if since >= REFRESH_S or self._titles_changed(image):
+            return True
+        missing = self._last is not None and len(self._last.cards) < self._expected
+        return missing and since >= MISSING_RESCAN_S
+
+    def _titles_changed(self, image: Image.Image) -> bool:
+        for box, before in self._prints:
+            if box[2] > image.width or box[3] > image.height:
+                return True
+            if float(np.abs(thumbnail(image, box) - before).mean()) > TITLE_CHANGE:
+                return True
+        return False
+
+    def _forget_cards(self, now: float = float("-inf")) -> None:
+        self._last = None
+        self._expected = 0
+        self._prints = []
+        if self._screen_ids:  # 选择界面关掉了（多半是选完了），记下来，下次出现时再判断是不是同一次
+            self._prev_screen_ids, self._prev_screen_end = self._screen_ids, now
+            self._screen_ids = frozenset()
+
+    def reset(self) -> None:
+        """离开对局时调用：清掉这局的英雄和上次结果。"""
+        self._live_champion = 0
+        self._live_tried_at = float("-inf")
+        self._forget_cards()
+        self._picks_done = 0
+        self._screen_ids = self._prev_screen_ids = frozenset()
+        self._screen_stage = 0
+        self._prev_screen_end = float("-inf")
+        self._seen_screen = False
+        self._idle = None
+        self._last_at = float("-inf")
+        self._last_ocr_at = float("-inf")
+        self._last_note = ""
+        self._last_logged_cards = ()
+
+    def _close_grabber(self) -> None:
+        if self._grabber is not None:
+            try:
+                self._grabber.close()
+            except Exception:
+                pass
+            self._grabber = None
+
+    def close(self) -> None:
+        self._close_grabber()
+        if self._live is not None:
+            self._live.close()

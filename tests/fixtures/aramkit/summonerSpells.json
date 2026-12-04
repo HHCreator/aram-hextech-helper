@@ -1,0 +1,34 @@
+{
+ "1": {
+  "name": "净化",
+  "icon": "assets/summoner/1-9bc4358365a3.webp"
+ },
+ "4": {
+  "name": "闪现",
+  "icon": "assets/summoner/4-ed4c4cfb61c1.webp"
+ },
+ "6": {
+  "name": "幽灵疾步",
+  "icon": "assets/summoner/6-1d880eaac5fe.webp"
+ },
+ "7": {
+  "name": "治疗术",
+  "icon": "assets/summoner/7-f7caf0035066.webp"
+ },
+ "13": {
+  "name": "清晰术",
+  "icon": "assets/summoner/13-7b21d9158384.webp"
+ },
+ "14": {
+  "name": "引燃",
+  "icon": "assets/summoner/14-e2808e142ab5.webp"
+ },
+ "21": {
+  "name": "屏障",
+  "icon": "assets/summoner/21-83068ddad321.webp"
+ },
+ "32": {
+  "name": "标记",
+  "icon": "assets/summoner/32-4a528e051c13.webp"
+ }
+}

@@ -18,14 +18,49 @@
   "riotId": "Leblanc",
   "icon": "assets/champion/7-65456324d05a.webp",
   "name": "诡术妖姬",
-  "title": "乐芙兰"
+  "title": "乐芙兰",
+  "balance": {
+   "modifiers": [
+    {
+     "key": "abilityHaste",
+     "unit": "number",
+     "value": 20
+    },
+    {
+     "key": "damageDealt",
+     "unit": "percent",
+     "value": 0.1
+    },
+    {
+     "key": "damageTaken",
+     "unit": "percent",
+     "value": -0.1
+    }
+   ],
+   "abilityChanges": []
+  }
  },
  "10": {
   "slug": "kayle",
   "riotId": "Kayle",
   "icon": "assets/champion/10-7e5c38815189.webp",
   "name": "正义天使",
-  "title": "凯尔"
+  "title": "凯尔",
+  "balance": {
+   "modifiers": [
+    {
+     "key": "damageDealt",
+     "unit": "percent",
+     "value": -0.05
+    },
+    {
+     "key": "damageTaken",
+     "unit": "percent",
+     "value": 0.1
+    }
+   ],
+   "abilityChanges": []
+  }
  },
  "22": {
   "slug": "ashe",
@@ -60,7 +95,45 @@
   "riotId": "Akali",
   "icon": "assets/champion/84-d4104ff8d79c.webp",
   "name": "离群之刺",
-  "title": "阿卡丽"
+  "title": "阿卡丽",
+  "balance": {
+   "modifiers": [
+    {
+     "key": "damageTaken",
+     "unit": "percent",
+     "value": -0.05
+    },
+    {
+     "key": "energyRegen",
+     "unit": "percent",
+     "value": 0.2
+    },
+    {
+     "key": "tenacity",
+     "unit": "percent",
+     "value": 0.2
+    }
+   ],
+   "abilityChanges": [
+    {
+     "ability": "我流忍法！潜龙印",
+     "key": "P",
+     "description": "对一个英雄造成技能伤害时，会在其周围创造一个能量圆环。",
+     "lines": [
+      "法术强度系数改为 65%（原为 55%）。"
+     ]
+    },
+    {
+     "ability": "我流秘奥义！表里杀缭乱",
+     "key": "R",
+     "description": "阿卡丽朝着一个方向跃出，伤害被她击中的敌人。",
+     "lines": [
+      "冷却时间改为 90 / 75 / 60（原为 120 / 90 / 60）。",
+      "法术强度系数（第 1 段）改为 40%（原为 30%）。"
+     ]
+    }
+   ]
+  }
  },
  "86": {
   "slug": "garen",
@@ -88,7 +161,20 @@
   "riotId": "Yasuo",
   "icon": "assets/champion/157-617df344cd83.webp",
   "name": "疾风剑豪",
-  "title": "亚索"
+  "title": "亚索",
+  "balance": {
+   "modifiers": [],
+   "abilityChanges": [
+    {
+     "ability": "风之障壁",
+     "key": "W",
+     "description": "形成一个持续4秒的气流之墙，来阻挡敌方的飞行道具。",
+     "lines": [
+      "冷却时间改为 27 / 25 / 23 / 21 / 19（原为 25 / 23 / 21 / 19 / 17）。"
+     ]
+    }
+   ]
+  }
  },
  "200": {
   "slug": "belveth",
@@ -116,7 +202,22 @@
   "riotId": "Rell",
   "icon": "assets/champion/526-cab0ff6ea204.webp",
   "name": "镕铁少女",
-  "title": "芮尔"
+  "title": "芮尔",
+  "balance": {
+   "modifiers": [
+    {
+     "key": "damageDealt",
+     "unit": "percent",
+     "value": -0.05
+    },
+    {
+     "key": "shielding",
+     "unit": "percent",
+     "value": -0.1
+    }
+   ],
+   "abilityChanges": []
+  }
  },
  "887": {
   "slug": "gwen",

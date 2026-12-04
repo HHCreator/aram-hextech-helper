@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from aram_helper.game.lcu import LcuCredentials, LcuError
-from aram_helper.game.watcher import DISCOVERY_RETRY_S, ChampSelectWatcher
+from aram_helper.game.watcher import DISCOVERY_RETRY_S, LOCALE_RETRY_S, ChampSelectWatcher
 
 FIXTURES = Path(__file__).parent / "fixtures" / "lcu"
 SESSION = json.loads((FIXTURES / "champ_select_session.json").read_text(encoding="utf-8"))
@@ -12,8 +12,15 @@ GAMEFLOW = json.loads((FIXTURES / "gameflow_session_mayhem.json").read_text(enco
 
 
 class FakeLcu:
-    def __init__(self, phase="ChampSelect", fail=False):
-        self.phase, self.fail, self.closed = phase, fail, False
+    def __init__(self, phase="ChampSelect", fail=False, locale="zh_CN"):
+        self.phase, self.fail, self.closed, self.locale = phase, fail, False, locale
+        self.locale_calls = 0
+
+    def region_locale(self):
+        if self.fail:
+            raise LcuError("gone")
+        self.locale_calls += 1
+        return self.locale
 
     def gameflow_phase(self):
         if self.fail:
@@ -84,3 +91,22 @@ def test_aramkit_failure_reported(fake):
     watcher, *_ = make(fake)
     snap = watcher.poll()
     assert snap.connected and not snap.rows and "ARAMKit" in snap.status
+
+
+def test_locale_read_once_and_reported(fake):
+    watcher, now, _, lcu = make(fake, lcu=FakeLcu(phase="InProgress", locale="en_US"))
+    assert watcher.poll().locale == "en_US"
+    watcher.poll()
+    assert lcu.locale_calls == 1 and watcher.locale == "en_US"
+
+
+def test_locale_retried_when_client_not_ready(fake):
+    lcu = FakeLcu(phase="Lobby", locale=None)
+    watcher, now, _, _ = make(fake, lcu=lcu)
+    assert watcher.poll().locale == ""
+    now[0] += 1
+    watcher.poll()
+    assert lcu.locale_calls == 1  # 不会每秒都问
+    lcu.locale = "zh_TW"
+    now[0] += LOCALE_RETRY_S
+    assert watcher.poll().locale == "zh_TW"

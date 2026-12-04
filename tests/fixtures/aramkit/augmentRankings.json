@@ -206,5 +206,127 @@
     4
    ]
   }
- ]
+ ],
+ "stages": {
+  "1": [
+   {
+    "id": 1095,
+    "rank": 1,
+    "tier": "S",
+    "sampleCount": 104055,
+    "pickRate": 0.0004,
+    "winRate": 0.5982
+   },
+   {
+    "id": 1134,
+    "rank": 2,
+    "tier": "S",
+    "sampleCount": 927228,
+    "pickRate": 0.0039,
+    "winRate": 0.5969
+   },
+   {
+    "id": 3048,
+    "rank": 6,
+    "tier": "S",
+    "sampleCount": 1480088,
+    "pickRate": 0.0063,
+    "winRate": 0.5541
+   },
+   {
+    "id": 3078,
+    "rank": 15,
+    "tier": "S",
+    "sampleCount": 3901408,
+    "pickRate": 0.0165,
+    "winRate": 0.5366
+   }
+  ],
+  "2": [
+   {
+    "id": 1095,
+    "rank": 1,
+    "tier": "S",
+    "sampleCount": 95441,
+    "pickRate": 0.0004,
+    "winRate": 0.5909
+   },
+   {
+    "id": 1134,
+    "rank": 2,
+    "tier": "S",
+    "sampleCount": 798192,
+    "pickRate": 0.0034,
+    "winRate": 0.5879
+   },
+   {
+    "id": 3078,
+    "rank": 12,
+    "tier": "S",
+    "sampleCount": 2921741,
+    "pickRate": 0.0125,
+    "winRate": 0.5378
+   },
+   {
+    "id": 3048,
+    "rank": 44,
+    "tier": "A",
+    "sampleCount": 1207378,
+    "pickRate": 0.0052,
+    "winRate": 0.5171
+   }
+  ],
+  "3": [
+   {
+    "id": 1134,
+    "rank": 2,
+    "tier": "S",
+    "sampleCount": 951883,
+    "pickRate": 0.0042,
+    "winRate": 0.5711
+   },
+   {
+    "id": 1095,
+    "rank": 3,
+    "tier": "S",
+    "sampleCount": 107261,
+    "pickRate": 0.0005,
+    "winRate": 0.5677
+   },
+   {
+    "id": 3078,
+    "rank": 4,
+    "tier": "S",
+    "sampleCount": 3568197,
+    "pickRate": 0.0158,
+    "winRate": 0.5415
+   }
+  ],
+  "4": [
+   {
+    "id": 1095,
+    "rank": 4,
+    "tier": "S",
+    "sampleCount": 111002,
+    "pickRate": 0.0005,
+    "winRate": 0.5623
+   },
+   {
+    "id": 1134,
+    "rank": 5,
+    "tier": "S",
+    "sampleCount": 891488,
+    "pickRate": 0.0043,
+    "winRate": 0.5543
+   },
+   {
+    "id": 3078,
+    "rank": 6,
+    "tier": "S",
+    "sampleCount": 3352856,
+    "pickRate": 0.0161,
+    "winRate": 0.5332
+   }
+  ]
+ }
 }

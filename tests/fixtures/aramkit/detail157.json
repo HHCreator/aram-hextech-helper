@@ -2334,5 +2334,290 @@
     }
    ]
   }
+ },
+ "summoners": [
+  {
+   "rank": 1,
+   "spells": [
+    {
+     "id": 4
+    },
+    {
+     "id": 32
+    }
+   ],
+   "sampleCount": 3517628,
+   "pickRate": 0.9316,
+   "winRate": 0.5904
+  },
+  {
+   "rank": 2,
+   "spells": [
+    {
+     "id": 4
+    },
+    {
+     "id": 1
+    }
+   ],
+   "sampleCount": 8185,
+   "pickRate": 0.0022,
+   "winRate": 0.5907
+  },
+  {
+   "rank": 3,
+   "spells": [
+    {
+     "id": 4
+    },
+    {
+     "id": 6
+    }
+   ],
+   "sampleCount": 217455,
+   "pickRate": 0.0576,
+   "winRate": 0.5669
+  }
+ ],
+ "skills": [
+  {
+   "rank": 1,
+   "order": "E>Q>W",
+   "sampleCount": 616927,
+   "pickRate": 0.1712,
+   "winRate": 0.6189
+  },
+  {
+   "rank": 2,
+   "order": "E>W>Q",
+   "sampleCount": 17081,
+   "pickRate": 0.0047,
+   "winRate": 0.5981
+  },
+  {
+   "rank": 3,
+   "order": "Q>E>W",
+   "sampleCount": 2874464,
+   "pickRate": 0.7976,
+   "winRate": 0.59
+  }
+ ],
+ "builds": {
+  "filtered": {
+   "pickRate": 0.8562,
+   "sampleCount": 3232711,
+   "archetypes": [
+    {
+     "key": "crit",
+     "rank": 1,
+     "sampleCount": 1662904,
+     "pickRate": 0.5144,
+     "winRate": 0.6214,
+     "profiles": [
+      {
+       "rank": 1,
+       "sampleCount": 409008,
+       "pickRate": 0.246,
+       "winRate": 0.6601,
+       "itemSet": [
+        {
+         "id": 123430
+        },
+        {
+         "id": 3032
+        },
+        {
+         "id": 6333
+        }
+       ],
+       "routes": [
+        {
+         "rank": 1,
+         "sampleCount": 75978,
+         "pickRate": 0.1858,
+         "winRate": 0.6637,
+         "purchaseOrder": [
+          {
+           "id": 123430
+          },
+          {
+           "id": 3032
+          },
+          {
+           "id": 6333
+          }
+         ],
+         "starters": [
+          {
+           "rank": 1,
+           "sampleCount": 30619,
+           "pickRate": 0.403,
+           "winRate": 0.6697,
+           "items": [
+            {
+             "id": 1018
+            },
+            {
+             "id": 1052
+            },
+            {
+             "id": 1052
+            }
+           ]
+          },
+          {
+           "rank": 2,
+           "sampleCount": 14332,
+           "pickRate": 0.1886,
+           "winRate": 0.6607,
+           "items": [
+            {
+             "id": 1052
+            },
+            {
+             "id": 3113
+            }
+           ]
+          }
+         ],
+         "boots": [
+          {
+           "rank": 1,
+           "sampleCount": 11200,
+           "pickRate": 0.1474,
+           "winRate": 0.6829,
+           "item": {
+            "id": 3008
+           },
+           "kind": "boots"
+          },
+          {
+           "rank": 2,
+           "sampleCount": 24067,
+           "pickRate": 0.3168,
+           "winRate": 0.6702,
+           "item": {
+            "id": 3006
+           },
+           "kind": "boots"
+          }
+         ],
+         "laterItems": [
+          {
+           "rank": 1,
+           "sampleCount": 11605,
+           "pickRate": 0.1527,
+           "winRate": 0.6495,
+           "item": {
+            "id": 3065
+           },
+           "kind": "later"
+          },
+          {
+           "rank": 2,
+           "sampleCount": 3605,
+           "pickRate": 0.0474,
+           "winRate": 0.6411,
+           "item": {
+            "id": 3072
+           },
+           "kind": "later"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "key": "bruiser",
+     "rank": 2,
+     "sampleCount": 219114,
+     "pickRate": 0.0678,
+     "winRate": 0.6163,
+     "profiles": [
+      {
+       "rank": 1,
+       "sampleCount": 180104,
+       "pickRate": 0.822,
+       "winRate": 0.6253,
+       "itemSet": [
+        {
+         "id": 123430
+        },
+        {
+         "id": 3153
+        },
+        {
+         "id": 6333
+        }
+       ],
+       "routes": [
+        {
+         "rank": 1,
+         "sampleCount": 146678,
+         "pickRate": 0.8144,
+         "winRate": 0.6264,
+         "purchaseOrder": [
+          {
+           "id": 123430
+          },
+          {
+           "id": 3153
+          },
+          {
+           "id": 6333
+          }
+         ],
+         "starters": [
+          {
+           "rank": 1,
+           "sampleCount": 49077,
+           "pickRate": 0.3346,
+           "winRate": 0.632,
+           "items": [
+            {
+             "id": 1018
+            },
+            {
+             "id": 1052
+            },
+            {
+             "id": 1052
+            }
+           ]
+          }
+         ],
+         "boots": [
+          {
+           "rank": 1,
+           "sampleCount": 75186,
+           "pickRate": 0.5126,
+           "winRate": 0.6411,
+           "item": {
+            "id": 3006
+           },
+           "kind": "boots"
+          }
+         ],
+         "laterItems": [
+          {
+           "rank": 1,
+           "sampleCount": 15049,
+           "pickRate": 0.1026,
+           "winRate": 0.6099,
+           "item": {
+            "id": 3065
+           },
+           "kind": "later"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
  }
 }

@@ -4,10 +4,14 @@
 
     data/versions.json                                   -> 最新版本和数据目录
     {dataPath}/stats/{all|high}/champion-rankings.json  -> 英雄 tier
-    {dataPath}/stats/{all|high}/champion-details/{id}.json -> 该英雄的海克斯数据
-    {dataPath}/stats/{all|high}/augment-rankings.json   -> 全英雄通用海克斯数据
-    {resourcePath}/{locale}/resources/champions.json    -> 英雄名称
+    {dataPath}/stats/{all|high}/champion-details/{id}.json -> 该英雄的海克斯、召唤师技能、加点、出装数据
+    {dataPath}/stats/{all|high}/augment-rankings.json   -> 全英雄通用海克斯数据（全阶段和分阶段）
+    {resourcePath}/{locale}/resources/champions.json    -> 英雄名称、大乱斗平衡调整
     {resourcePath}/{locale}/resources/augments.json     -> 海克斯名称和品质
+    {resourcePath}/{locale}/resources/items.json        -> 装备名称
+    {resourcePath}/{locale}/resources/summoner-spells.json -> 召唤师技能名称
+                                                           （有 zh-CN / zh-TW / en-US / ja-JP / ko-KR / pt-BR，
+                                                            各语言的海克斯 id 相同）
 
 dataPath / resourcePath 里带内容哈希，同一路径的内容不会变，所以程序运行期间
 下载过一次就留在内存里；只有 versions.json 每小时检查一次。
@@ -23,15 +27,23 @@ from typing import Any, Callable, Iterable
 
 import httpx
 
+from aram_helper import __version__
+
 from aram_helper.data.models import (
     MIN_AUGMENT_SAMPLE,
+    AbilityChange,
     AugmentInfo,
     AugmentRating,
     AugmentStat,
+    BalanceModifier,
     ChampionAugments,
+    ChampionBalance,
+    ChampionBuild,
     ChampionInfo,
     ChampionTier,
+    CoreBuild,
     DataVersion,
+    OptionStat,
 )
 
 logger = logging.getLogger(__name__)
@@ -40,11 +52,29 @@ DATA_ORIGIN = "https://data.aramkit.cn"
 DATASETS = ("all", "high")
 STAGES = (1, 2, 3, 4)
 VERSIONS_TTL_S = 60 * 60
-USER_AGENT = "AramHextechHelper/0.1 (+read-only stats viewer)"
+# ARAMKit 提供名称的语言
+NAME_LOCALES = ("zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR", "pt-BR")
+USER_AGENT = f"AramHextechHelper/{__version__} (+read-only stats viewer)"
 
 
 class AramKitError(RuntimeError):
     pass
+
+
+def name_locale_for(riot_locale: str | None) -> str | None:
+    """把客户端的语言（例如 en_US、zh_TW）换成 ARAMKit 有名称数据的语言，没有就返回 None。"""
+    if not riot_locale:
+        return None
+    lang, _, region = riot_locale.replace("-", "_").partition("_")
+    lang, region = lang.lower(), region.upper()
+    if lang == "zh":
+        return "zh-TW" if region in ("TW", "HK", "MO") else "zh-CN"
+    if lang == "en":
+        return "en-US"
+    exact = f"{lang}-{region}"
+    if exact in NAME_LOCALES:
+        return exact
+    return next((loc for loc in NAME_LOCALES if loc.startswith(lang + "-")), None)
 
 
 def normalize_dataset(dataset: str | None) -> str:
@@ -150,6 +180,42 @@ class AramKitClient:
             for key, row in raw.items()
         }
 
+    def champion_balance(self, champion_id: int) -> ChampionBalance:
+        """英雄在大乱斗里的平衡调整（整体数值和技能改动），没有调整时返回空的。"""
+        row = self._resource("champions").get(str(int(champion_id))) or {}
+        balance = row.get("balance") or {}
+        modifiers = []
+        for m in balance.get("modifiers") or []:
+            try:
+                modifiers.append(BalanceModifier(str(m["key"]), str(m.get("unit", "percent")), float(m["value"])))
+            except (KeyError, TypeError, ValueError):
+                continue
+        changes = []
+        for c in balance.get("abilityChanges") or []:
+            if not isinstance(c, dict):
+                continue
+            lines = tuple(str(line) for line in c.get("lines") or [] if line)
+            changes.append(AbilityChange(str(c.get("key") or ""), str(c.get("ability") or ""), lines))
+        return ChampionBalance(tuple(modifiers), tuple(changes))
+
+    def item_names(self) -> dict[int, str]:
+        raw = self._resource("items")
+        return {int(key): row.get("name", key) for key, row in raw.items() if isinstance(row, dict)}
+
+    def summoner_spell_names(self) -> dict[int, str]:
+        raw = self._resource("summoner-spells")
+        return {int(key): row.get("name", key) for key, row in raw.items() if isinstance(row, dict)}
+
+    def augment_names(self, locale: str) -> dict[int, str]:
+        """某种语言的海克斯名称（id -> 名称），用来匹配非中文游戏里的卡片标题。"""
+        if locale == self._locale:
+            return {aid: info.name for aid, info in self.augments().items()}
+        if locale not in NAME_LOCALES:
+            raise AramKitError(f"ARAMKit 没有 {locale} 的名称数据")
+        v = self.version()
+        raw = self._immutable(f"{v.resource_path}/{locale}/resources/augments.json")
+        return {int(key): row.get("name", key) for key, row in raw.items() if isinstance(row, dict)}
+
     # ---- 统计 -----------------------------------------------------------
 
     def _stats(self, dataset: str, name: str) -> Any:
@@ -216,9 +282,63 @@ class AramKitClient:
             stats=stats,
         )
 
-    def global_augment_stats(self, dataset: str = "all") -> dict[int, dict[str, Any]]:
+    def champion_build(self, champion_id: int, dataset: str = "all") -> ChampionBuild:
+        """某英雄的召唤师技能、技能加点和最优核心出装（都按 ARAMKit 的排名，第一个最好）。"""
+        detail = self._stats(dataset, f"champion-details/{int(champion_id)}.json")
+        champion_win_rate = ((detail.get("champion") or {}).get("stats") or {}).get("winRate")
+        spell_names = self.summoner_spell_names()
+        item_names = self.item_names()
+
+        def ids_of(rows: Any) -> tuple[int, ...]:
+            return tuple(int(r["id"]) for r in rows or [] if isinstance(r, dict) and "id" in r)
+
+        def option(row: dict[str, Any], ids: tuple[int, ...], names: dict[int, str]) -> OptionStat:
+            return OptionStat(
+                names=tuple(names.get(i, str(i)) for i in ids),
+                win_rate=row.get("winRate"),
+                pick_rate=row.get("pickRate"),
+                sample_count=row.get("sampleCount"),
+                ids=ids,
+            )
+
+        summoners = tuple(
+            option(row, ids_of(row.get("spells")), spell_names)
+            for row in _ranked(detail.get("summoners"))
+        )
+        skills = tuple(
+            OptionStat(
+                names=tuple(k.strip() for k in str(row.get("order") or "").split(">") if k.strip()),
+                win_rate=row.get("winRate"),
+                pick_rate=row.get("pickRate"),
+                sample_count=row.get("sampleCount"),
+            )
+            for row in _ranked(detail.get("skills"))
+            if row.get("order")
+        )
+        core = None
+        archetypes = _ranked(((detail.get("builds") or {}).get("filtered") or {}).get("archetypes"))
+        profiles = _ranked(archetypes[0].get("profiles")) if archetypes else []
+        if profiles:
+            profile = profiles[0]
+            routes = _ranked(profile.get("routes"))
+            route = routes[0] if routes else {}
+            starters = _ranked(route.get("starters"))
+            boots = _ranked(route.get("boots"))
+            later = _ranked(route.get("laterItems"))
+            core = CoreBuild(
+                archetype=str(archetypes[0].get("key") or ""),
+                items=option(profile, ids_of(profile.get("itemSet")), item_names),
+                starters=option(starters[0], ids_of(starters[0].get("items")), item_names) if starters else None,
+                boots=option(boots[0], ids_of([boots[0].get("item")]), item_names) if boots else None,
+                later=tuple(option(row, ids_of([row.get("item")]), item_names) for row in later[:3]),
+            )
+        return ChampionBuild(int(champion_id), champion_win_rate, summoners, skills, core)
+
+    def global_augment_stats(self, dataset: str = "all", stage: int | None = None) -> dict[int, dict[str, Any]]:
+        """全英雄通用的海克斯数据；stage 为 1~4 时取那一阶段的。"""
         payload = self._stats(dataset, "augment-rankings.json")
-        return {int(row["id"]): row for row in payload.get("all") or []}
+        rows = (payload.get("stages") or {}).get(str(stage)) if stage in STAGES else payload.get("all")
+        return {int(row["id"]): row for row in rows or []}
 
     def rate_augments(
         self,
@@ -253,7 +373,7 @@ class AramKitClient:
                 )
                 continue
             if global_stats is None:
-                global_stats = self.global_augment_stats(dataset)
+                global_stats = self.global_augment_stats(dataset, per_champion.stage)
             row = global_stats.get(info.id)
             if row is not None:
                 ratings.append(
@@ -279,6 +399,14 @@ class AramKitClient:
 
     def close(self) -> None:
         self._http.close()
+
+
+def _ranked(rows: Any) -> list[dict[str, Any]]:
+    """按 ARAMKit 给的 rank 从好到差排好（没有 rank 的放最后）。"""
+    if not isinstance(rows, list):
+        return []
+    rows = [r for r in rows if isinstance(r, dict)]
+    return sorted(rows, key=lambda r: r.get("rank") if isinstance(r.get("rank"), (int, float)) else 1e9)
 
 
 def _parse_version(payload: Any) -> DataVersion:
