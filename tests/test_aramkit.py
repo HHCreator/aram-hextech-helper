@@ -1,9 +1,14 @@
 from __future__ import annotations
 
-import pytest
+import time
 
-from aram_helper.data import AramKitError
-from aram_helper.data.aramkit import VERSIONS_TTL_S
+import httpx
+import pytest
+from conftest import CN, COM
+
+from aram_helper.data import AramKitClient, AramKitError
+from aram_helper.data.aramkit import ORIGIN_RETRY_S, VERSIONS_TTL_S
+from aram_helper.data.models import DataStatus
 
 YASUO = 157
 
@@ -182,3 +187,111 @@ def test_stage_ratings_fall_back_to_that_stages_global_data(fake):
     assert stage2.source == "global" and stage2.win_rate == pytest.approx(0.5909)
     bee = client.rate_augments(YASUO, [3048], stage=2)[0]
     assert bee.source == "champion" and bee.win_rate == pytest.approx(0.6742)
+
+
+# ---- 两个数据地址（中文站 data.aramkit.cn、英文站 data.aramkit.com）互相顶替 ----------
+
+CN_HOST, COM_HOST = "data.aramkit.cn", "data.aramkit.com"
+
+
+def test_default_client_knows_both_data_servers():
+    client = AramKitClient()
+    try:
+        assert client.endpoint_report().count("还没用过") == 2
+        assert CN_HOST in client.endpoint_report() and COM_HOST in client.endpoint_report()
+    finally:
+        client.close()
+
+
+def test_uses_english_site_data_when_chinese_one_is_blocked(fake):
+    fake.broken[CN_HOST] = "connect"
+    client = fake.client(origins=(CN, COM))
+    tiers = client.champion_tiers()
+    assert tiers[0].champion.title == "亚索"
+    assert client.status() == DataStatus("16.23", COM_HOST, "")
+    client.champion_augments(YASUO)
+    # .cn 只在第一次一起试的时候请求过；之后的文件都直接从 .com 取，不再等它出错
+    assert fake.requests_to(CN_HOST) == ["/data/versions.json"]
+    report = client.endpoint_report()
+    assert f"{CN_HOST}：成功 0 次，失败 1 次" in report and "连不上" in report
+    assert f"{COM_HOST}：成功 4 次" in report and report.rstrip().endswith("← 正在用")
+
+
+def test_first_load_takes_whichever_answers_first(fake):
+    fake.broken[CN_HOST] = "slow"
+    client = fake.client(origins=(CN, COM))
+    started = time.monotonic()
+    assert client.version().version == "16.23"
+    assert time.monotonic() - started < 0.8   # 不等慢的那个
+    assert client.status().source == COM_HOST
+
+
+def test_switches_server_when_the_one_in_use_breaks(fake, caplog):
+    now = [1000.0]
+    fake.broken[COM_HOST] = "403"
+    client = fake.client(origins=(CN, COM), clock=lambda: now[0])
+    client.champion_tiers()
+    assert client.status().source == CN_HOST
+    # 过了一会儿 .cn 被墙、.com 好了
+    now[0] += ORIGIN_RETRY_S + 1
+    fake.broken = {CN_HOST: "timeout"}
+    with caplog.at_level("INFO"):
+        stats = client.champion_augments(YASUO)
+    assert stats.stats[3048].tier == "S"
+    assert client.status() == DataStatus("16.23", COM_HOST, "")
+    assert any("改用 data.aramkit.com" in r.getMessage() for r in caplog.records)
+    assert any("data.aramkit.cn 出错：连接超时" in r.getMessage() for r in caplog.records)
+
+
+def test_both_servers_down_explains_each_and_does_not_wait_every_time(fake):
+    now = [1000.0]
+    fake.broken = {CN_HOST: "connect", COM_HOST: "html"}
+    client = fake.client(origins=(CN, COM), clock=lambda: now[0])
+    with pytest.raises(AramKitError) as first:
+        client.champion_tiers()
+    message = str(first.value)
+    assert "数据地址都连不上" in message
+    assert f"{CN_HOST}：连不上" in message and f"{COM_HOST}：返回的不是数据（可能被网络拦截了）" in message
+    assert message.endswith("每 30 秒自动重试")
+    status = client.status()
+    assert status.version == "" and status.source == "" and CN_HOST in status.error and "重试" not in status.error
+
+    # 歇着的这段时间里再要数据：直接报上次的原因，不发请求，不卡住轮询
+    count = len(fake.hits)
+    now[0] += 10
+    with pytest.raises(AramKitError) as again:
+        client.champion_tiers()
+    assert str(again.value) == message   # 文字不变，界面不用每秒重画
+    assert len(fake.hits) == count
+
+    # 网络恢复，歇够了就自动重新连上
+    fake.broken = {}
+    now[0] += ORIGIN_RETRY_S
+    assert client.champion_tiers()[0].champion.id == YASUO
+    assert client.status().error == "" and client.status().source in (CN_HOST, COM_HOST)
+
+
+def test_missing_file_on_every_server_is_not_a_network_problem(fake):
+    client = fake.client(origins=(CN, COM))
+    client.version()
+    with pytest.raises(AramKitError, match="没有这份数据"):
+        client.champion_augments(999999)
+    assert client.status().error == ""
+    # 地址本身没问题，接着照常用
+    assert client.champion_tiers()[0].champion.id == YASUO
+
+
+def test_sends_the_matching_site_as_referer(fake):
+    seen = {}
+    original = fake.handler
+
+    def handler(request):
+        seen[request.url.host] = request.headers.get("referer")
+        return original(request)
+
+    client = AramKitClient(http=httpx.Client(transport=httpx.MockTransport(handler)), origins=(CN, COM))
+    client.version()
+    deadline = time.monotonic() + 2
+    while len(seen) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert seen == {CN_HOST: "https://aramkit.cn/", COM_HOST: "https://aramkit.com/"}

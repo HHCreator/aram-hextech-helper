@@ -124,14 +124,15 @@ class PollWorker(QObject):
         self._snap_at = float("-inf")
         self._aug: AugmentSnapshot | None = None
         self._errors: dict[str, str] = {}   # 每一类最近一次出的错
+        self.aramkit: AramKitClient | None = None   # 数据客户端（诊断信息里要列出各数据地址的成败）
 
     @Slot()
     def start(self) -> None:
         # 网络请求、截图和文字识别都在这个线程里做，避免卡住界面
         if self._watcher is None or self._augments is None:
-            aramkit = AramKitClient()
-            self._watcher = self._watcher or ChampSelectWatcher(aramkit)
-            self._augments = self._augments or AugmentWatcher(aramkit)
+            self.aramkit = AramKitClient()
+            self._watcher = self._watcher or ChampSelectWatcher(self.aramkit)
+            self._augments = self._augments or AugmentWatcher(self.aramkit)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.tick)
         self._timer.start(TICK_MS)
@@ -227,6 +228,7 @@ class HelperApp(QObject):
         self.tray = self._make_tray()
         self.main.tray_available = self.tray is not None
         self.main.on_hidden_to_tray = self._hidden_hint
+        self.main.data_report = self.data_report
 
         self._thread: QThread | None = None
         self._worker: PollWorker | None = None
@@ -380,6 +382,11 @@ class HelperApp(QObject):
     def on_augments(self, aug: AugmentSnapshot | None) -> None:
         self.main.show_augments(aug)
         self.overlay.show_snapshot(aug if self.show_overlay else None)
+
+    def data_report(self) -> str:
+        """各数据地址的成败记录（导出诊断信息时用）。只读内存里的记录，不会卡住界面。"""
+        aramkit = self._worker.aramkit if self._worker is not None else None
+        return aramkit.endpoint_report() if aramkit is not None else ""
 
     # ---- 快捷方式 -------------------------------------------------------
 

@@ -18,3 +18,8 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev]"
       - run: python -m pytest -q
+      - name: ARAMKit 数据地址能不能用（只看看，不影响结果）
+        # 分别试 data.aramkit.cn 和 data.aramkit.com；GitHub 的机器可能被其中一个拦，所以失败也不算 CI 失败
+        if: matrix.os == 'ubuntu-latest'
+        continue-on-error: true
+        run: python -m aram_helper data

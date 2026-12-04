@@ -93,6 +93,52 @@ def test_main_window_shows_language_and_hints(helper):
     assert "游戏语言：英文（en_US）" in text and "游戏不在前台" in text
 
 
+def test_main_window_shows_where_data_comes_from(helper):
+    helper.on_snapshot(Snapshot(True, "Lobby", "在房间里", data_version="16.23", data_source="data.aramkit.com"))
+    assert helper.main._fields["data"].text() == "ARAMKit 16.23（来自 data.aramkit.com）"
+    helper.main.data_report = lambda: "数据地址：\n  data.aramkit.cn：成功 0 次，失败 2 次"
+    text = helper.main.diagnostics_text()
+    assert "数据：ARAMKit 16.23（来自 data.aramkit.com）" in text
+    assert "data.aramkit.cn：成功 0 次，失败 2 次" in text
+
+
+def test_main_window_explains_data_failure(helper):
+    from aram_helper.ui.main_window import DATA_HINT
+
+    error = "数据地址都连不上（data.aramkit.cn：连接超时；data.aramkit.com：HTTP 403）"
+    helper.on_snapshot(Snapshot(False, "", "未检测到英雄联盟客户端", data_error=error))
+    field = helper.main._fields["data"]
+    assert field.text() == f"ARAMKit 数据加载失败：{error}。{DATA_HINT}"
+    assert field.objectName() == "warn"
+    helper.on_snapshot(Snapshot(False, "", "未检测到英雄联盟客户端", data_version="16.23", data_source="data.aramkit.com"))
+    assert field.text() == "ARAMKit 16.23（来自 data.aramkit.com）" and field.objectName() == ""
+
+
+def test_diagnostics_survive_a_broken_data_report(helper):
+    def broken():
+        raise RuntimeError("坏了")
+
+    helper.main.data_report = broken
+    assert "数据地址：读取失败（坏了）" in helper.main.diagnostics_text()
+
+
+def test_helper_reports_data_servers_from_the_worker(helper, fake):
+    from conftest import CN, COM
+
+    assert helper.data_report() == ""   # 还没开始轮询
+    fake.broken["data.aramkit.cn"] = "connect"
+    client = fake.client(origins=(CN, COM))
+    client.version()
+
+    class Worker:
+        aramkit = client
+
+    helper._worker = Worker()
+    report = helper.main.data_report()
+    assert "data.aramkit.com：成功 1 次" in report and "← 正在用" in report
+    helper._worker = None
+
+
 def test_overlay_only_covers_the_labels(helper, fake):
     ratings = fake.client().rate_augments(157, [3048, 1095])
     cards = (CardView(ratings[0], Rect(500, 420, 90, 22)), CardView(ratings[1], Rect(900, 420, 90, 22)))

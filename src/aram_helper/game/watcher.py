@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 import time
 from dataclasses import dataclass, field
@@ -47,6 +48,8 @@ class Snapshot:
     errors: tuple[str, ...] = field(default=())
     locale: str = ""   # 客户端语言，例如 en_US；不知道时为空
     guide: ChampionGuide | None = None   # 自己英雄的攻略（选人时和对局中显示在小窗里）
+    data_source: str = ""   # 正在用的 ARAMKit 数据地址，例如 data.aramkit.com
+    data_error: str = ""    # ARAMKit 数据最近一次加载失败的原因
 
     @property
     def in_champ_select(self) -> bool:
@@ -114,7 +117,26 @@ class ChampSelectWatcher:
         """某个英雄的攻略（大乱斗调整、召唤师技能、加点、出装）。"""
         return self._guides.guide(champion_id)
 
+    def _ensure_data(self) -> None:
+        """还没有数据时先把版本信息取下来，主窗口一打开就能看到数据连没连上。
+
+        连不上时 AramKitClient 会让出错的地址歇一会儿，这期间直接报错、不等网络，所以每秒调用也不卡。
+        """
+        if self._aramkit.status().version:
+            return
+        try:
+            self._aramkit.version()
+        except AramKitError:
+            pass  # 原因记在 status() 里，主窗口会显示
+
     def poll(self) -> Snapshot:
+        self._ensure_data()
+        snap = self._poll()
+        data = self._aramkit.status()
+        return dataclasses.replace(snap, data_version=snap.data_version or data.version,
+                                   data_source=data.source, data_error=data.error)
+
+    def _poll(self) -> Snapshot:
         lcu = self._connect()
         if lcu is None:
             return Snapshot(False, "", "未检测到英雄联盟客户端，请先启动客户端并登录")
@@ -142,8 +164,8 @@ class ChampSelectWatcher:
             tiers = self._aramkit.champion_tier_map()
             version = self._aramkit.version().version
         except AramKitError as exc:
-            return Snapshot(True, phase, "ARAMKit 数据加载失败，稍后重试", queue=queue, errors=(str(exc),),
-                            locale=self.locale)
+            return Snapshot(True, phase, "ARAMKit 数据加载失败，会自动重试（原因见主窗口）", queue=queue,
+                            errors=(str(exc),), locale=self.locale)
         champion_ids = {state.my_champion_id, *state.bench_champion_ids, *state.teammate_champion_ids} - {0}
         balances = {}
         for cid in champion_ids:

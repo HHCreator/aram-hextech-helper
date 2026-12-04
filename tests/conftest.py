@@ -9,6 +9,7 @@ balance）、亚索的召唤师技能/技能加点/出装（detail157）、全�
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import httpx
@@ -17,6 +18,8 @@ import pytest
 from aram_helper.data import AramKitClient
 
 FIXTURES = Path(__file__).parent / "fixtures" / "aramkit"
+CN = "https://data.aramkit.cn"
+COM = "https://data.aramkit.com"
 
 
 def load(name: str):
@@ -41,19 +44,40 @@ class FakeAramKit:
             f"/{res}/zh-TW/resources/augments.json": load("augments_zh-TW"),
         }
         self.requests: list[str] = []
+        self.hits: list[tuple[str, str]] = []   # (主机, 路径)
         self.offline = False
+        # 某个数据地址坏了：主机 -> connect（连不上）/ timeout（连接超时）/ 403 / html（被拦截，返回网页）/ slow（1 秒后才返回）
+        self.broken: dict[str, str] = {}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
+        host = request.url.host
         self.requests.append(request.url.path)
+        self.hits.append((host, request.url.path))
         if self.offline:
             raise httpx.ConnectError("offline", request=request)
+        failure = self.broken.get(host)
+        if failure == "connect":
+            raise httpx.ConnectError("[Errno 11001] getaddrinfo failed", request=request)
+        if failure == "timeout":
+            raise httpx.ConnectTimeout("timed out", request=request)
+        if failure == "403":
+            return httpx.Response(403, text="forbidden")
+        if failure == "html":
+            return httpx.Response(200, text="<html>blocked</html>")
+        if failure == "slow":
+            time.sleep(1.0)
         body = self.routes.get(request.url.path)
         if body is None:
             return httpx.Response(404, text="not found")
         return httpx.Response(200, json=body)
 
+    def requests_to(self, host: str) -> list[str]:
+        return [path for h, path in self.hits if h == host]
+
     def client(self, **kwargs) -> AramKitClient:
+        """默认只用一个数据地址，请求顺序是确定的；测两个地址互相顶替时传 origins。"""
         http = httpx.Client(transport=httpx.MockTransport(self.handler))
+        kwargs.setdefault("origins", (CN,))
         return AramKitClient(http=http, **kwargs)
 
 

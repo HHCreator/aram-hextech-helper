@@ -41,6 +41,8 @@ logger = logging.getLogger(__name__)
 
 MAX_LOG_LINES = 500
 MAX_OCR_TEXT = 240
+# 数据加载失败时告诉用户怎么办
+DATA_HINT = "能打开 aramkit.com 或 aramkit.cn 其中一个网站就能用，程序会自动换着试；都打不开时请检查网络或代理设置"
 
 STYLE = """
 QWidget { font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; font-size: 13px; }
@@ -89,9 +91,11 @@ class MainWindow(QWidget):
         self.tray_available = False   # 由主程序设置：没有托盘时，关窗口就是退出
         self._hint_shown = False
         self.on_hidden_to_tray = lambda: None
+        self.data_report = lambda: ""   # 由主程序设置：各数据地址的成败记录，写进诊断信息
 
         self._phase = ""
         self._data_version = ""
+        self._data_source = ""
         self._my_champion = ""
         self._last_ocr = ""
         self._last_capture = None          # 最近一次海克斯截图（只在内存里）
@@ -304,9 +308,26 @@ class MainWindow(QWidget):
         elif snap.phase in IN_GAME_PHASES and snap.guide is not None:
             self._my_champion = snap.guide.name
             self._set("champion", self._my_champion)
+        self._show_data(snap)
+
+    def _show_data(self, snap: Snapshot) -> None:
         if snap.data_version:
             self._data_version = snap.data_version
-        self._set("data", f"ARAMKit {self._data_version}" if self._data_version else "-")
+        if snap.data_source:
+            self._data_source = snap.data_source
+        if not self._data_version:
+            if snap.data_error:
+                self._set("data", f"ARAMKit 数据加载失败：{snap.data_error}。{DATA_HINT}", "warn")
+            else:
+                self._set("data", "-")
+            return
+        text = f"ARAMKit {self._data_version}"
+        if self._data_source:
+            text += f"（来自 {self._data_source}）"
+        if snap.data_error:
+            self._set("data", f"{text}；最近一次加载失败：{snap.data_error}", "warn")
+        else:
+            self._set("data", text)
 
     def show_augments(self, aug: AugmentSnapshot | None) -> None:
         if self._phase not in IN_GAME_PHASES or aug is None:
@@ -345,6 +366,12 @@ class MainWindow(QWidget):
         names = {"client": "客户端", "phase": "阶段", "locale": "游戏语言", "champion": "我的英雄",
                  "augments": "海克斯识别", "ocr": "识别到的文字", "data": "数据"}
         lines += [f"{label}：{self._fields[key].text()}" for key, label in names.items()]
+        try:
+            report = self.data_report()
+        except Exception as exc:  # 诊断信息本身不能出错
+            report = f"数据地址：读取失败（{exc}）"
+        if report:
+            lines.append(report)
         lines.append("—— 运行记录 ——")
         lines.append(self._log.toPlainText())
         return "\n".join(lines)

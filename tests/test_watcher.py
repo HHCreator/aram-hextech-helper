@@ -91,6 +91,33 @@ def test_aramkit_failure_reported(fake):
     watcher, *_ = make(fake)
     snap = watcher.poll()
     assert snap.connected and not snap.rows and "ARAMKit" in snap.status
+    assert "data.aramkit.cn：连不上" in snap.data_error
+
+
+def test_data_status_known_before_champ_select(fake):
+    # 一启动就去取数据版本，主窗口不用等到选人才知道数据连没连上、用的哪个地址
+    watcher, *_ = make(fake, lcu=FakeLcu(phase="Lobby"))
+    snap = watcher.poll()
+    assert (snap.data_version, snap.data_source, snap.data_error) == ("16.23", "data.aramkit.cn", "")
+    watcher, *_ = make(fake, creds=False)
+    snap = watcher.poll()
+    assert not snap.connected and snap.data_version == "16.23"
+
+
+def test_data_recovers_without_restarting(fake):
+    from conftest import CN, COM
+
+    fake.broken = {"data.aramkit.cn": "connect", "data.aramkit.com": "403"}
+    now = [1000.0]
+    client = fake.client(origins=(CN, COM), clock=lambda: now[0])
+    watcher = ChampSelectWatcher(client, find=lambda: LcuCredentials(port=1, password="x"),
+                                 make_client=lambda c: FakeLcu(), clock=lambda: now[0])
+    snap = watcher.poll()
+    assert not snap.rows and "data.aramkit.com：HTTP 403" in snap.data_error
+    fake.broken = {"data.aramkit.cn": "connect"}   # 英文站的数据地址好了
+    now[0] += 31
+    snap = watcher.poll()
+    assert snap.rows and snap.data_source == "data.aramkit.com" and snap.data_error == ""
 
 
 def test_locale_read_once_and_reported(fake):

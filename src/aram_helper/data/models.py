@@ -19,6 +19,15 @@ class DataVersion:
 
 
 @dataclass(frozen=True)
+class DataStatus:
+    """ARAMKit 数据现在的情况，给主窗口显示（不会触发网络请求）。"""
+
+    version: str = ""   # 正在用的数据版本，例如 16.23；还没加载成功时为空
+    source: str = ""    # 正在用的数据地址，例如 data.aramkit.com
+    error: str = ""     # 最近一次加载失败的原因；之后加载成功了就清空
+
+
+@dataclass(frozen=True)
 class ChampionInfo:
     id: int
     name: str
