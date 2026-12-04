@@ -1,6 +1,6 @@
 """ARAMKit 公开数据的读取与缓存。
 
-数据都是 data.aramkit.cn 上的静态 JSON：
+数据都是 ARAMKit 数据服务器上的静态 JSON：
 
     data/versions.json                                   -> 最新版本和数据目录
     {dataPath}/stats/{all|high}/champion-rankings.json  -> 英雄 tier
@@ -13,6 +13,15 @@
                                                            （有 zh-CN / zh-TW / en-US / ja-JP / ko-KR / pt-BR，
                                                             各语言的海克斯 id 相同）
 
+数据服务器有两个，内容和路径完全一样：中文站 aramkit.cn 用 data.aramkit.cn，英文站 aramkit.com 用
+data.aramkit.com（2026-12-04 从两个网站的页面配置里查到，两边的 versions.json 和数据文件逐字节相同）。
+有的网络只能打开其中一个，所以：
+
+- 第一次取数据时两个地址同时请求，谁先成功就用谁（顺便选出更快的那个）；
+- 之后先用选中的地址，它出错就马上换另一个；
+- 出错的地址先歇一会儿（ORIGIN_RETRY_S 秒）再用，免得每次都等它超时；
+- 两个都出错时直接报错（写明每个地址错在哪），歇够了再自动重试，程序其余部分照常运行。
+
 dataPath / resourcePath 里带内容哈希，同一路径的内容不会变，所以程序运行期间
 下载过一次就留在内存里；只有 versions.json 每小时检查一次。
 不往硬盘写任何文件：程序关掉，数据就没了，下次启动重新下载。
@@ -23,7 +32,10 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from typing import Any, Callable, Iterable
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -42,16 +54,26 @@ from aram_helper.data.models import (
     ChampionInfo,
     ChampionTier,
     CoreBuild,
+    DataStatus,
     DataVersion,
     OptionStat,
 )
 
 logger = logging.getLogger(__name__)
 
-DATA_ORIGIN = "https://data.aramkit.cn"
+# 数据服务器 -> 对应网站（请求时带上网站地址作为来源，和在浏览器里打开网站时一样）
+DATA_ORIGINS = {
+    "https://data.aramkit.cn": "https://aramkit.cn/",
+    "https://data.aramkit.com": "https://aramkit.com/",
+}
 DATASETS = ("all", "high")
 STAGES = (1, 2, 3, 4)
 VERSIONS_TTL_S = 60 * 60
+# 连不上时最多等多久；连上以后两次收到数据之间最多等多久（英雄详情有 400 KB 左右）
+CONNECT_TIMEOUT_S = 5.0
+READ_TIMEOUT_S = 15.0
+# 一个地址出错后，隔这么久再用它
+ORIGIN_RETRY_S = 30.0
 # ARAMKit 提供名称的语言
 NAME_LOCALES = ("zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR", "pt-BR")
 USER_AGENT = f"AramHextechHelper/{__version__} (+read-only stats viewer)"
@@ -59,6 +81,53 @@ USER_AGENT = f"AramHextechHelper/{__version__} (+read-only stats viewer)"
 
 class AramKitError(RuntimeError):
     pass
+
+
+class _OriginFailed(Exception):
+    """一个数据地址这次没取到数据。missing=True 表示地址正常、只是没有这个文件（HTTP 404）。"""
+
+    def __init__(self, reason: str, *, missing: bool = False) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.missing = missing
+
+
+@dataclass
+class _OriginState:
+    """一个数据地址的使用记录：用来挑地址，也写进诊断信息。"""
+
+    origin: str
+    ok: int = 0
+    failed: int = 0
+    last_ok_at: float | None = None
+    latency_ms: int | None = None
+    last_error: str = ""
+    last_error_at: float | None = None
+    down_until: float = float("-inf")   # 出错后在这之前先不用它
+
+    @property
+    def host(self) -> str:
+        return host_of(self.origin)
+
+
+def host_of(origin: str) -> str:
+    return urlsplit(origin).hostname or origin
+
+
+def _reason(exc: httpx.HTTPError) -> str:
+    """把网络错误说成人话（后面附上原始信息，方便排查）。"""
+    detail = str(exc).strip()
+    if len(detail) > 120:
+        detail = detail[:120] + "…"
+    if isinstance(exc, httpx.ConnectTimeout):
+        text = "连接超时"
+    elif isinstance(exc, httpx.TimeoutException):
+        text = "等待数据超时"
+    elif isinstance(exc, httpx.ConnectError):
+        text = "连不上"
+    else:
+        text = "网络出错"
+    return f"{text}（{detail}）" if detail else text
 
 
 def name_locale_for(riot_locale: str | None) -> str | None:
@@ -88,14 +157,11 @@ class AramKitClient:
         http: httpx.Client | None = None,
         locale: str = "zh-CN",
         clock: Callable[[], float] = time.time,
+        origins: Iterable[str] = tuple(DATA_ORIGINS),
     ) -> None:
         self._http = http or httpx.Client(
-            timeout=httpx.Timeout(20.0, connect=10.0),
-            headers={
-                "accept": "application/json",
-                "user-agent": USER_AGENT,
-                "referer": "https://aramkit.cn/",
-            },
+            timeout=httpx.Timeout(READ_TIMEOUT_S, connect=CONNECT_TIMEOUT_S),
+            headers={"accept": "application/json", "user-agent": USER_AGENT},
             follow_redirects=True,
         )
         self._locale = locale
@@ -104,21 +170,140 @@ class AramKitClient:
         self._memory: dict[str, Any] = {}
         self._version: DataVersion | None = None
         self._version_checked_at = 0.0
+        # 数据地址的情况。单独一把锁：取数据时 self._lock 会被占着等网络，界面线程看状态不能跟着等
+        self._origins = tuple(o.rstrip("/") for o in origins)
+        self._states = {o: _OriginState(o) for o in self._origins}
+        self._preferred: str | None = None
+        self._last_error = ""
+        self._state_lock = threading.Lock()
 
     # ---- 底层取数 -------------------------------------------------------
 
+    def _fetch(self, origin: str, path: str) -> Any:
+        """从一个地址取一个文件，记下成败。失败时抛 _OriginFailed。"""
+        url = f"{origin}/{path.lstrip('/')}"
+        headers = {"referer": DATA_ORIGINS.get(origin, origin + "/")}
+        started = time.monotonic()
+        try:
+            try:
+                response = self._http.get(url, headers=headers)
+            except httpx.HTTPError as exc:
+                raise _OriginFailed(_reason(exc)) from exc
+            if response.status_code == 404:
+                raise _OriginFailed("HTTP 404（没有这个文件）", missing=True)
+            if response.status_code != 200:
+                raise _OriginFailed(f"HTTP {response.status_code}")
+            try:
+                data = response.json()
+            except ValueError as exc:
+                raise _OriginFailed("返回的不是数据（可能被网络拦截了）") from exc
+        except _OriginFailed as exc:
+            if not exc.missing:
+                self._mark_failed(origin, exc.reason)
+            raise
+        self._mark_ok(origin, round((time.monotonic() - started) * 1000))
+        return data
+
+    def _mark_ok(self, origin: str, latency_ms: int) -> None:
+        with self._state_lock:
+            state = self._states[origin]
+            recovered = state.failed and state.down_until != float("-inf")
+            state.ok += 1
+            state.last_ok_at = self._clock()
+            state.latency_ms = latency_ms
+            state.down_until = float("-inf")
+        if recovered:
+            logger.info("数据地址 %s 恢复正常", state.host)
+
+    def _mark_failed(self, origin: str, reason: str) -> None:
+        with self._state_lock:
+            state = self._states[origin]
+            repeated = reason == state.last_error and state.down_until != float("-inf")
+            state.failed += 1
+            state.last_error = reason
+            state.last_error_at = self._clock()
+            state.down_until = self._clock() + ORIGIN_RETRY_S
+        if not repeated:  # 同一个错误一直重复时只记一次
+            logger.warning("数据地址 %s 出错：%s", state.host, reason)
+
+    def _use(self, origin: str) -> None:
+        with self._state_lock:
+            changed = origin != self._preferred
+            previous = self._preferred
+            self._preferred = origin
+            self._last_error = ""
+            state = self._states[origin]
+        if changed:
+            ms = f"（{state.latency_ms} ms）" if state.latency_ms is not None else ""
+            if previous is None:
+                logger.info("ARAMKit 数据地址：%s%s", state.host, ms)
+            else:
+                logger.info("ARAMKit 数据地址改用 %s%s", state.host, ms)
+
+    def _candidates(self) -> list[str]:
+        """这次按什么顺序试哪些地址：选中的在前，正在歇着的不试。"""
+        now = self._clock()
+        with self._state_lock:
+            usable = [o for o in self._origins if self._states[o].down_until <= now]
+            if self._preferred in usable:
+                usable.remove(self._preferred)
+                usable.insert(0, self._preferred)
+            return usable
+
+    def _all_failed(self, path: str, failures: dict[str, _OriginFailed]) -> AramKitError:
+        if failures and all(f.missing for f in failures.values()):
+            # 地址都好好的，只是没有这个文件（比如某个英雄没有数据）：不算网络问题
+            return AramKitError(f"ARAMKit 没有这份数据（HTTP 404）：{path}")
+        with self._state_lock:
+            self._preferred = None   # 下次重新一起试，谁先好用谁
+
+            def reason(origin: str) -> str:
+                failure = failures.get(origin)
+                return failure.reason if failure else (self._states[origin].last_error or "出错")
+
+            detail = "；".join(f"{self._states[o].host}：{reason(o)}" for o in self._origins)
+            both = "都" if len(self._origins) > 1 else ""
+            self._last_error = f"数据地址{both}连不上（{detail}）"
+        # 不写“还剩几秒”：同一个错误的文字保持不变，界面和运行记录才不会每秒刷一遍
+        return AramKitError(f"{self._last_error}，每 {ORIGIN_RETRY_S:.0f} 秒自动重试")
+
+    def _race(self, origins: list[str], path: str) -> Any:
+        """几个地址同时请求，用最先成功的那个。慢的那个在后台跑完，只记录成败。"""
+        failures: dict[str, _OriginFailed] = {}
+        pool = ThreadPoolExecutor(max_workers=len(origins), thread_name_prefix="aramkit")
+        futures = {pool.submit(self._fetch, origin, path): origin for origin in origins}
+        pool.shutdown(wait=False)
+        for future in as_completed(futures):
+            origin = futures[future]
+            try:
+                data = future.result()
+            except _OriginFailed as exc:
+                failures[origin] = exc
+                continue
+            except Exception as exc:  # 程序退出时连接被关掉之类
+                failures[origin] = _OriginFailed(f"出错（{exc}）")
+                continue
+            self._use(origin)
+            return data
+        raise self._all_failed(path, failures)
+
     def _get_json(self, path: str) -> Any:
-        url = f"{DATA_ORIGIN}/{path.lstrip('/')}"
-        try:
-            response = self._http.get(url)
-        except httpx.HTTPError as exc:
-            raise AramKitError(f"连接 ARAMKit 失败：{exc}") from exc
-        if response.status_code != 200:
-            raise AramKitError(f"ARAMKit 返回 HTTP {response.status_code}：{path}")
-        try:
-            return response.json()
-        except ValueError as exc:
-            raise AramKitError(f"ARAMKit 返回的不是 JSON：{path}") from exc
+        origins = self._candidates()
+        if not origins:
+            # 所有地址都刚出过错：不等网络，直接报上次的原因
+            raise self._all_failed(path, {})
+        if self._preferred is None and len(origins) > 1:
+            return self._race(origins, path)
+        failures: dict[str, _OriginFailed] = {}
+        for origin in origins:
+            try:
+                data = self._fetch(origin, path)
+            except _OriginFailed as exc:
+                failures[origin] = exc
+                continue
+            self._use(origin)
+            return data
+        raise self._all_failed(path, failures)
 
     def _immutable(self, path: str) -> Any:
         """内容哈希路径下的文件：每个只下载一次，之后从内存取。"""
@@ -126,6 +311,43 @@ class AramKitClient:
             if path not in self._memory:
                 self._memory[path] = self._get_json(path)
             return self._memory[path]
+
+    # ---- 状态和诊断（只看内存，不发请求，哪个线程都能调用） --------------
+
+    @property
+    def data_origin(self) -> str:
+        """正在用的数据地址；还没选出来时用第一个。"""
+        return self._preferred or self._origins[0]
+
+    def status(self) -> DataStatus:
+        with self._state_lock:
+            source = host_of(self._preferred) if self._preferred else ""
+            error = self._last_error
+        version = self._version
+        return DataStatus(version.version if version else "", source, error)
+
+    def endpoint_report(self) -> str:
+        """每个数据地址的成败记录，写进诊断信息。"""
+
+        def at(t: float | None) -> str:
+            return time.strftime("%H:%M:%S", time.localtime(t)) if t is not None else "-"
+
+        lines = ["数据地址："]
+        with self._state_lock:
+            for origin in self._origins:
+                s = self._states[origin]
+                parts = [f"成功 {s.ok} 次，失败 {s.failed} 次"]
+                if s.last_ok_at is not None:
+                    parts.append(f"最近成功 {at(s.last_ok_at)}（{s.latency_ms} ms）")
+                if s.last_error:
+                    parts.append(f"最近失败 {at(s.last_error_at)}：{s.last_error}")
+                if s.ok == 0 and s.failed == 0:
+                    parts = ["还没用过"]
+                mark = "  ← 正在用" if origin == self._preferred else ""
+                lines.append(f"  {s.host}：{'；'.join(parts)}{mark}")
+            if self._last_error:
+                lines.append(f"  最近一次加载失败：{self._last_error}")
+        return "\n".join(lines)
 
     # ---- 版本 -----------------------------------------------------------
 
@@ -162,7 +384,7 @@ class AramKitClient:
                 title=row.get("title", ""),
                 slug=row.get("slug", ""),
                 riot_id=row.get("riotId", ""),
-                icon=_asset(row.get("icon")),
+                icon=_asset(row.get("icon"), self.data_origin),
             )
             for key, row in raw.items()
         }
@@ -175,7 +397,7 @@ class AramKitClient:
                 name=row.get("name", key),
                 rarity=row.get("rarity", "silver"),
                 slug=row.get("slug", ""),
-                icon=_asset(row.get("icon")),
+                icon=_asset(row.get("icon"), self.data_origin),
             )
             for key, row in raw.items()
         }
@@ -424,9 +646,9 @@ def _parse_version(payload: Any) -> DataVersion:
     )
 
 
-def _asset(path: str | None) -> str:
+def _asset(path: str | None, origin: str) -> str:
     if not path:
         return ""
     if path.startswith(("http://", "https://")):
         return path
-    return f"{DATA_ORIGIN}/{path.lstrip('/')}"
+    return f"{origin}/{path.lstrip('/')}"

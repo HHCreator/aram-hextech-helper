@@ -39,6 +39,7 @@ class GuideBook:
         self._aramkit = aramkit
         self._clock = clock
         self._cache: dict[tuple[int, str], tuple[ChampionGuide, float]] = {}
+        self._last_error = ""
 
     def guide(self, champion_id: int) -> ChampionGuide | None:
         if champion_id <= 0:
@@ -49,9 +50,12 @@ class GuideBook:
             cached = self._cache.get(key)
             if cached is None or (cached[0].error and self._clock() - cached[1] >= RETRY_S):
                 self._cache[key] = (self._make(champion_id, version), self._clock())
+            self._last_error = ""
             return self._cache[key][0]
         except AramKitError as exc:
-            logger.info("英雄攻略加载失败：%s", exc)
+            if str(exc) != self._last_error:   # 对局中每秒都会问一次，同样的错误只记一次
+                logger.info("英雄攻略加载失败：%s", exc)
+                self._last_error = str(exc)
             return None
 
     def _make(self, champion_id: int, version: str) -> ChampionGuide:

@@ -2,6 +2,7 @@
 
     python -m aram_helper                  # 打开主窗口（默认；打包后的 exe 双击就是这个）
     python -m aram_helper lcu              # 检查能不能连上英雄联盟客户端
+    python -m aram_helper data             # 分别试一下每个 ARAMKit 数据地址能不能用
     python -m aram_helper --self-test      # 检查界面和文字识别能不能正常加载
     python -m aram_helper tiers [--high] [--top 20]
     python -m aram_helper champ 亚索 [--stage 1] [--top 10]
@@ -16,8 +17,10 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import time
 
 from aram_helper.data import AramKitClient, AramKitError, AugmentIndex
+from aram_helper.data.aramkit import DATA_ORIGINS, host_of
 from aram_helper.data.models import ChampionInfo
 
 
@@ -109,6 +112,26 @@ def cmd_lcu(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_data(args: argparse.Namespace) -> int:
+    """分别只用一个数据地址取一次版本和英雄 tier，看每个地址能不能用。有一个能用就返回 0。"""
+    usable = 0
+    for origin in DATA_ORIGINS:
+        client = AramKitClient(origins=(origin,))
+        started = time.monotonic()
+        try:
+            version = client.version()
+            tiers = client.champion_tiers()
+        except AramKitError as exc:
+            print(f"{host_of(origin)}：不能用 —— {exc}")
+        else:
+            usable += 1
+            print(f"{host_of(origin)}：正常，数据版本 {version.version}（{version.data_date}），"
+                  f"{len(tiers)} 个英雄，用时 {time.monotonic() - started:.1f} 秒")
+        finally:
+            client.close()
+    return 0 if usable else 1
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     for stream in ("stdout", "stderr"):
@@ -125,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("gui", help="打开主窗口（默认）")
     sub.add_parser("lcu", help="检查能不能连上英雄联盟客户端")
+    sub.add_parser("data", help="分别试一下每个 ARAMKit 数据地址能不能用")
 
     p = sub.add_parser("tiers", help="英雄 tier 排行")
     p.add_argument("--high", action="store_true", help="用高分段数据")
@@ -147,6 +171,8 @@ def main(argv: list[str] | None = None) -> int:
         return run()
     if args.cmd == "lcu":
         return cmd_lcu(args)
+    if args.cmd == "data":
+        return cmd_data(args)
 
     client = AramKitClient()
     try:
