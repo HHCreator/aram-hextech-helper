@@ -39,7 +39,7 @@ aram-helper = "aram_helper.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-aram_helper = ["assets/*.png"]
+aram_helper = ["assets/*.png", "assets/*.ps1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

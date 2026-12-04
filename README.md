@@ -14,9 +14,9 @@
 
 ## 下载使用
 
-1. 到 [Releases](https://github.com/HHCreator/aram-hextech-helper/releases) 下载最新的 `AramHexHelper-版本号-win64.zip`
-   （还没发正式版时，可以在 [Actions](https://github.com/HHCreator/aram-hextech-helper/actions/workflows/build.yml) 里点开最新一次成功的构建，下载 `AramHexHelper-win64`，需要登录 GitHub）。
-2. 解压到任意文件夹，双击里面的 `AramHexHelper.exe`。不需要安装 Python，也不需要管理员权限。
+1. 到 [Releases](https://github.com/HHCreator/aram-hextech-helper/releases/latest) 下载最新的 `AramHexHelper-版本号-win64.zip`
+   （想试还没发布的最新改动，可以在 [Actions](https://github.com/HHCreator/aram-hextech-helper/actions/workflows/build.yml) 里点开最新一次成功的构建，下载 `AramHexHelper-win64`，需要登录 GitHub）。
+2. 解压到任意文件夹，双击里面的 `AramHexHelper.exe`。不需要安装 Python，也不需要管理员权限。同一个文件夹里还有 `使用说明.txt` 和 `卸载.bat`。
 3. 第一次打开时 Windows 可能提示“Windows 已保护你的电脑”：这是因为程序没有付费签名。点“更多信息”→“仍要运行”即可。
 4. 游戏设置里把显示模式改成 **无边框**（全屏窗口化），海克斯评级才能盖在游戏上面。
 
@@ -42,6 +42,16 @@
 
 数据只放在内存里，不往硬盘写文件；每次启动从 ARAMKit 重新下载，需要联网。
 
+## 卸载
+
+双击程序文件夹里的 `卸载.bat`，或者在主窗口 / 托盘菜单里点“卸载…”。它会：
+
+1. 关掉正在运行的助手；
+2. 删除程序文件（`AramHexHelper.exe`、`_internal`、`卸载.bat`、`使用说明.txt`），文件夹空了再删文件夹（用 Windows“全部解压缩”多出来的那层 `AramHexHelper-版本号-win64` 空文件夹也会删）。文件夹里你自己放的文件不删；
+3. 清理 Windows 自动记下的、只和本程序有关的记录：托盘图标设置、通知设置、程序名称缓存、兼容性和运行次数记录，以及指向已删除程序的快捷方式和开机启动项（程序自己从不加这些，这里只是以防你手动加过）。
+
+只动当前用户自己的东西，不需要管理员权限；不碰英雄联盟的任何文件，也不删你导出的诊断文件。下载的 zip 压缩包可以自己删掉；固定到任务栏的图标右键“取消固定”。
+
 ## 进度
 
 | 步骤 | 内容 | 状态 |
@@ -49,7 +59,7 @@
 | 1 | 数据层：读取 ARAMKit 的英雄 tier、英雄×海克斯数据，海克斯名称模糊匹配 | 完成 |
 | 2 | 选人界面：通过 LCU 只读接口拿可选英雄，置顶小窗显示 tier | 完成 |
 | 3 | 局内：Live Client API 拿当前英雄，截屏 OCR 识别海克斯，叠加显示评级 | 完成 |
-| 4 | 打包成 exe：主窗口 + 托盘，按阶段自动弹小窗；支持英文和繁体游戏 | 进行中 |
+| 4 | 打包成 exe：主窗口 + 托盘，按阶段自动弹小窗；支持英文和繁体游戏；卸载脚本；发布到 Releases | 完成 |
 | 5 | 选人小窗加平衡调整、召唤师技能、加点；局内小窗显示出装和加点；海克斯分阶段数据 | 完成 |
 
 ## 开发
@@ -95,8 +105,9 @@ py -m PyInstaller packaging/AramHexHelper.spec --noconfirm
 dist\AramHexHelper\AramHexHelper.exe --self-test   # 检查界面和文字识别模型都打包进去了
 ```
 
-GitHub Actions 会在每次推送时自动打包并在 Windows 上跑自检（[build.yml](.github/workflows/build.yml)）；
-推送 `v` 开头的标签（例如 `v0.2.0`）时自动发布到 Releases。
+GitHub Actions 会在每次推送时自动打包，并在 Windows 上跑自检和一遍真实的卸载（[build.yml](.github/workflows/build.yml)、[test_uninstall.ps1](packaging/test_uninstall.ps1)）。
+
+发布新版本：先把 `src/aram_helper/__init__.py` 和 `pyproject.toml` 里的版本号改好，写好 `docs/releases/v版本号.md`（发布说明），合并到 main 后推送同名标签（例如 `v0.2.0`），就会自动打包 zip 并发布到 Releases。标签和程序版本号不一致时不会发布。
 
 ## 参考
 

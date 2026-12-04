@@ -45,6 +45,12 @@ def _checks(report: list[str]) -> None:
     helper.on_augments(AugmentSnapshot(note="自检"))
     report.append("界面：主窗口、选人小窗、局内出装小窗、悬浮层都能创建")
 
+    from aram_helper.uninstall import script_bytes
+
+    if not script_bytes().startswith(b"\xef\xbb\xbf"):
+        raise RuntimeError("卸载脚本没打包进去，或者不是带 BOM 的 UTF-8")
+    report.append("卸载脚本：已打包")
+
     from aram_helper.priority import yield_to_game
     from aram_helper.vision.screen import Rect, make_grabber
 

@@ -543,3 +543,62 @@ def test_tray_show_small_window_brings_back_minimized_or_closed(helper, guide):
     assert helper.tier.isVisible()
     helper.on_snapshot(in_game_with(guide))
     assert helper.tier.isVisible()
+
+
+# ---- 卸载 -----------------------------------------------------------------
+
+
+def test_tray_and_main_window_offer_uninstall(helper):
+    assert helper.main._uninstall.text().startswith("卸载")
+    if helper.tray is not None:
+        texts = [a.text() for a in helper.tray.contextMenu().actions()]
+        assert "卸载…" in texts and texts.index("卸载…") < texts.index("退出")
+
+
+def test_uninstall_from_source_only_explains(helper):
+    messages, launched, quits = [], [], []
+    helper.app_folder = lambda: None
+    helper.inform = lambda title, text: messages.append(text)
+    helper.launch_uninstaller = lambda folder, pid: launched.append(folder)
+    helper.quit = lambda: quits.append(True)
+    assert helper.uninstall() is False
+    assert messages and "源码" in messages[0]
+    assert not launched and not quits
+
+
+def test_uninstall_cancelled_does_nothing(helper, tmp_path):
+    launched, quits = [], []
+    helper.app_folder = lambda: tmp_path
+    helper.confirm = lambda title, text: False
+    helper.launch_uninstaller = lambda folder, pid: launched.append(folder)
+    helper.quit = lambda: quits.append(True)
+    assert helper.uninstall() is False
+    assert not launched and not quits
+
+
+def test_uninstall_confirmed_starts_script_then_quits(helper, tmp_path):
+    asked, launched, quits = [], [], []
+    helper.app_folder = lambda: tmp_path
+    helper.confirm = lambda title, text: asked.append(text) or True
+    helper.launch_uninstaller = lambda folder, pid: launched.append((folder, pid))
+    helper.quit = lambda: quits.append(True)
+    assert helper.uninstall() is True
+    assert str(tmp_path) in asked[0] and "诊断文件也不会删" in asked[0]
+    assert launched == [(tmp_path, os.getpid())]
+    assert quits == [True]
+
+
+def test_uninstall_launch_failure_keeps_running(helper, tmp_path):
+    messages, quits = [], []
+    helper.app_folder = lambda: tmp_path
+    helper.confirm = lambda title, text: True
+    helper.inform = lambda title, text: messages.append(text)
+
+    def boom(folder, pid):
+        raise OSError("找不到 powershell")
+
+    helper.launch_uninstaller = boom
+    helper.quit = lambda: quits.append(True)
+    assert helper.uninstall() is False
+    assert "卸载.bat" in messages[0]
+    assert not quits
