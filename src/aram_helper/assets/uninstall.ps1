@@ -3,10 +3,10 @@
 
 只清理当前用户下属于本程序的东西，不需要管理员权限，不碰英雄联盟的任何文件：
   1. 关掉从这个文件夹运行的助手；
-  2. 删除程序文件（AramHexHelper.exe、_internal 文件夹、卸载.bat、使用说明.txt），
+  2. 删除程序文件（AramHexHelper.exe、_internal 文件夹、创建快捷方式.bat、卸载.bat、使用说明.txt），
      文件夹空了再把文件夹删掉；文件夹里不认识的文件一律不删；
   3. 清理 Windows 自动记下的、只和本程序有关的记录：托盘图标设置、通知设置、程序名称缓存、
-     兼容性记录、使用记录，以及指向已删除程序的快捷方式和开机启动项。
+     兼容性记录、使用记录，以及指向已删除程序的快捷方式（包括程序里创建的桌面、开始菜单快捷方式）和开机启动项。
 你导出的诊断文件不会删除（它们在你自己选的位置）。
 
 一般不用手动运行：双击程序文件夹里的“卸载.bat”，或在主窗口 / 托盘菜单里点“卸载…”。
@@ -29,7 +29,7 @@ $ExeName = 'AramHexHelper.exe'
 $ProcessName = 'AramHexHelper'
 $AppTitle = '海克斯大乱斗助手'
 # 程序文件夹里属于本程序的东西（打包时生成，见 packaging/AramHexHelper.spec）
-$OwnFiles = @($ExeName, '卸载.bat', '使用说明.txt')
+$OwnFiles = @($ExeName, '创建快捷方式.bat', '卸载.bat', '使用说明.txt')
 # 万一以后的版本用 Qt 存过设置或缓存，会放在这些名字下面；现在的版本不写这些
 $OwnNames = @($AppTitle, 'AramHexHelper', 'aram-hextech-helper')
 

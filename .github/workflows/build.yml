@@ -2,7 +2,7 @@ name: Build Windows app
 
 # 每次推送和 PR 都打包一次，并在 Windows 上运行 exe 自检、实际跑一遍卸载；
 # 推送 v 开头的标签（例如 v0.2.0）时，另外发布到 GitHub Releases
-# （zip 里有 exe、卸载.bat、使用说明.txt；有 docs/releases/<标签>.md 时用它当发布说明）。
+# （zip 里有 exe、创建快捷方式.bat、卸载.bat、使用说明.txt；有 docs/releases/<标签>.md 时用它当发布说明）。
 on:
   push:
     branches: [main]
@@ -38,8 +38,8 @@ jobs:
           "Bundle size: {0:N0} MB" -f (($files | Measure-Object Length -Sum).Sum / 1MB)
           $files | Sort-Object Length -Descending | Select-Object -First 20 |
             ForEach-Object { "{0,8:N1} MB  {1}" -f ($_.Length / 1MB), $_.FullName.Substring($PWD.Path.Length + 1) }
-      - name: Test uninstaller
-        # 在带中文、空格、括号的路径里真的跑一遍“卸载.bat”和程序里的卸载方式
+      - name: Test shortcuts and uninstaller
+        # 在带中文、空格、括号的路径里真的跑一遍“创建快捷方式.bat”“卸载.bat”和程序里的卸载方式
         shell: pwsh
         run: ./packaging/test_uninstall.ps1 -Dist dist/AramHexHelper
       - uses: actions/upload-artifact@v4
@@ -69,7 +69,7 @@ jobs:
           name: AramHexHelper-win64
           path: dist
       - name: Zip
-        # 用 Python 打包：中文文件名（卸载.bat、使用说明.txt）带 UTF-8 标记，Windows 解压不会乱码
+        # 用 Python 打包：中文文件名（创建快捷方式.bat、卸载.bat、使用说明.txt）带 UTF-8 标记，Windows 解压不会乱码
         run: |
           python3 - "AramHexHelper-${GITHUB_REF_NAME}-win64.zip" <<'EOF'
           import sys, zipfile
@@ -79,7 +79,8 @@ jobs:
               for path in sorted(src.rglob("*")):
                   z.write(path, Path("AramHexHelper") / path.relative_to(src))
           names = zipfile.ZipFile(sys.argv[1]).namelist()
-          for need in ("AramHexHelper/AramHexHelper.exe", "AramHexHelper/卸载.bat", "AramHexHelper/使用说明.txt"):
+          for need in ("AramHexHelper/AramHexHelper.exe", "AramHexHelper/创建快捷方式.bat",
+                       "AramHexHelper/卸载.bat", "AramHexHelper/使用说明.txt"):
               assert need in names, need
           print(f"{len(names)} entries")
           EOF

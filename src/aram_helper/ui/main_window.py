@@ -1,6 +1,7 @@
-"""主窗口：在任务栏里显示，看各环节的状态、开关小窗、导出或复制诊断信息、卸载。
+"""主窗口：在任务栏里显示，看各环节的状态、开关小窗、建快捷方式、导出或复制诊断信息、卸载。
 
 最小化或点关闭都会收进托盘，程序继续在后台运行；从托盘菜单“退出”才真正关掉。
+桌面和开始菜单里都还没有快捷方式时，顶上提示一次“创建桌面快捷方式”（点 × 这次不再提示，不记到硬盘上）。
 """
 
 from __future__ import annotations
@@ -11,17 +12,19 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QStandardPaths, Qt, QTimer, Signal
-from PySide6.QtGui import QCloseEvent, QGuiApplication
+from PySide6.QtGui import QCloseEvent, QGuiApplication, QShowEvent
 from PySide6.QtWidgets import (
     QCheckBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -30,6 +33,7 @@ from aram_helper import __version__
 from aram_helper.data import name_locale_for
 from aram_helper.game.augment_watcher import LOCALE_LABEL, AugmentSnapshot
 from aram_helper.game.watcher import IN_GAME_PHASES, Snapshot
+from aram_helper.shortcuts import DESKTOP, OTHER, OURS, START_MENU
 from aram_helper.ui.diagnostics import default_folder, reveal_in_folder, suggested_name, write_diagnostics
 from aram_helper.ui.icon import app_icon
 
@@ -48,7 +52,16 @@ QGroupBox QLabel, QGroupBox QCheckBox { font-weight: normal; }
 #ok { color: #1f9d55; }
 #warn { color: #c77700; }
 QPlainTextEdit { font-family: Consolas, "Microsoft YaHei UI", monospace; font-size: 12px; }
+#hint { background: #eef5ff; border: 1px solid #b9d3f5; border-radius: 6px; }
+#hint[done="true"] { background: #ecf8f0; border-color: #a8dcb9; }
+#hint QToolButton { border: none; color: #7a8194; font-size: 15px; padding: 0 4px; }
 """
+
+HINT_OFFER = "每次都要打开文件夹才能启动？在桌面放一个快捷方式，以后双击图标就能打开。"
+HINT_REPLACE = "桌面上的“海克斯大乱斗助手”打开的是另一个文件夹里的程序（可能是旧版本）。改成打开这一个吗？"
+HINT_DONE = "已在桌面创建“海克斯大乱斗助手”，以后双击它就能打开。"
+# 创建成功的提示显示多久（毫秒）
+HINT_DONE_MS = 8000
 
 
 def locale_text(locale: str) -> str:
@@ -65,6 +78,8 @@ class MainWindow(QWidget):
     build_option_changed = Signal(bool)
     quit_requested = Signal()
     uninstall_requested = Signal()
+    shortcut_toggled = Signal(str, bool)   # (DESKTOP / START_MENU, 要不要)
+    shown = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -82,6 +97,7 @@ class MainWindow(QWidget):
         self._last_capture = None          # 最近一次海克斯截图（只在内存里）
         self.reveal = reveal_in_folder     # 导出后打开所在文件夹；测试里换掉
         self._export_dir: Path | None = None   # 上次导出选的文件夹（只记在内存里，下次打开还是桌面）
+        self._hint_mode = ""                   # "" 不显示 / "offer" 提示创建 / "done" 刚建好 / "closed" 这次不再提示
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 14)
@@ -99,6 +115,25 @@ class MainWindow(QWidget):
         header.addWidget(version, 0, Qt.AlignmentFlag.AlignBottom)
         header.addStretch(1)
         root.addLayout(header)
+
+        # 还没有快捷方式时的提示条
+        self.hint = QFrame()
+        self.hint.setObjectName("hint")
+        hint_layout = QHBoxLayout(self.hint)
+        hint_layout.setContentsMargins(10, 6, 4, 6)
+        self.hint_text = QLabel(HINT_OFFER)
+        self.hint_text.setWordWrap(True)
+        self.hint_button = QPushButton("创建桌面快捷方式")
+        self.hint_button.clicked.connect(lambda: self.shortcut_toggled.emit(DESKTOP, True))
+        hint_close = QToolButton()
+        hint_close.setText("×")
+        hint_close.setToolTip("这次不再提示（以后可以在下面“快捷方式”里勾选）")
+        hint_close.clicked.connect(self.close_hint)
+        hint_layout.addWidget(self.hint_text, 1)
+        hint_layout.addWidget(self.hint_button)
+        hint_layout.addWidget(hint_close, 0, Qt.AlignmentFlag.AlignTop)
+        self.hint.hide()
+        root.addWidget(self.hint)
 
         status_box = QGroupBox("当前状态")
         form = QFormLayout(status_box)
@@ -139,6 +174,19 @@ class MainWindow(QWidget):
             opt_layout.addWidget(box)
         root.addWidget(options)
 
+        self.links_box = QGroupBox("快捷方式")
+        links_layout = QHBoxLayout(self.links_box)
+        self.desktop_check = QCheckBox("桌面")
+        self.start_menu_check = QCheckBox("开始菜单（按 Win 键搜“海克斯”就能找到）")
+        for box, place in ((self.desktop_check, DESKTOP), (self.start_menu_check, START_MENU)):
+            box.setToolTip("勾上就创建一个叫“海克斯大乱斗助手”的快捷方式，取消就删掉它；卸载时也会一起删掉")
+            # clicked 只在用户点的时候发出，程序里改勾选状态不会误触发
+            box.clicked.connect(lambda checked, p=place: self.shortcut_toggled.emit(p, checked))
+            links_layout.addWidget(box)
+        links_layout.addStretch(1)
+        self.links_box.hide()   # 从源码运行时没有 exe，不显示
+        root.addWidget(self.links_box)
+
         log_box = QGroupBox("运行记录")
         log_layout = QVBoxLayout(log_box)
         self._log = QPlainTextEdit()
@@ -172,7 +220,7 @@ class MainWindow(QWidget):
         buttons.addWidget(quit_button)
         root.addLayout(buttons)
 
-        self.resize(540, 640)
+        self.resize(540, 700)
 
     # ---- 选项 -----------------------------------------------------------
 
@@ -182,6 +230,52 @@ class MainWindow(QWidget):
             box.blockSignals(True)
             box.setChecked(value)
             box.blockSignals(False)
+
+    # ---- 快捷方式 -------------------------------------------------------
+
+    def set_shortcuts(self, states: dict[str, str] | None, offer: bool) -> None:
+        """states 为 None：从源码运行，不显示快捷方式相关的东西。offer：要不要提示创建。"""
+        if states is None:
+            self.links_box.hide()
+            self.hint.hide()
+            return
+        self.links_box.show()
+        for box, place in ((self.desktop_check, DESKTOP), (self.start_menu_check, START_MENU)):
+            box.blockSignals(True)
+            box.setChecked(states.get(place) == OURS)
+            box.blockSignals(False)
+        if self._hint_mode == "closed":
+            return
+        if offer:
+            replace = states.get(DESKTOP) == OTHER
+            self._show_hint("offer", HINT_REPLACE if replace else HINT_OFFER,
+                            "改成这一个" if replace else "创建桌面快捷方式")
+        elif self._hint_mode == "offer" and states.get(DESKTOP) == OURS:
+            # 刚从提示条里建好：告诉一声，过一会儿自己收起来
+            self._show_hint("done", HINT_DONE)
+            QTimer.singleShot(HINT_DONE_MS, self._hide_done_hint)
+        elif self._hint_mode != "done":
+            self._hint_mode = ""
+            self.hint.hide()
+
+    def _show_hint(self, mode: str, text: str, button: str = "") -> None:
+        self._hint_mode = mode
+        self.hint_text.setText(("✓ " if mode == "done" else "") + text)
+        self.hint_button.setText(button)
+        self.hint_button.setVisible(bool(button))
+        self.hint.setProperty("done", mode == "done")
+        self.hint.style().unpolish(self.hint)
+        self.hint.style().polish(self.hint)
+        self.hint.show()
+
+    def _hide_done_hint(self) -> None:
+        if self._hint_mode == "done":
+            self._hint_mode = ""
+            self.hint.hide()
+
+    def close_hint(self) -> None:
+        self._hint_mode = "closed"
+        self.hint.hide()
 
     # ---- 状态 -----------------------------------------------------------
 
@@ -321,6 +415,11 @@ class MainWindow(QWidget):
         if not self._hint_shown:
             self._hint_shown = True
             self.on_hidden_to_tray()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        if not event.spontaneous():
+            self.shown.emit()   # 用户可能刚在桌面上删了快捷方式，重新看一下
 
     def changeEvent(self, event: QEvent) -> None:
         if event.type() == QEvent.Type.WindowStateChange and self.isMinimized() and self.tray_available:

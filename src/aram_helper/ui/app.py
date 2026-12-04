@@ -8,6 +8,7 @@
 - 程序以低优先级、效率模式运行，游戏要用 CPU 时先让游戏用。
 - 同一时间只运行一个：再次双击时，把已经在运行的那个主窗口叫出来。
 - 主窗口和托盘菜单里有“卸载…”：确认后交给卸载脚本，程序退出，脚本删掉程序文件（见 uninstall.py）。
+- 主窗口和托盘菜单里可以在桌面、开始菜单放快捷方式（见 shortcuts.py）；都还没有时主窗口顶上提示一次。
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from aram_helper import uninstall
+from aram_helper import shortcuts, uninstall
 from aram_helper.data import AramKitClient
 from aram_helper.priority import yield_to_game
 from aram_helper.game.augment_watcher import AugmentSnapshot, AugmentWatcher
@@ -216,6 +217,10 @@ class HelperApp(QObject):
         self.tier.quit_requested.connect(self.quit)
         self.tier.hide_requested.connect(self.dismiss_tier)
         self.tier.open_main_requested.connect(self.main.show_normal)
+        # 快捷方式：测试里换成指向临时文件夹的
+        self.shortcuts = shortcuts.Shortcuts.for_this_app()
+        self.main.shortcut_toggled.connect(self.set_shortcut)
+        self.main.shown.connect(self.refresh_shortcuts)
 
         self._phase = ""
         self._snap: Snapshot | None = None
@@ -257,6 +262,17 @@ class HelperApp(QObject):
             action.setCheckable(True)
             action.setChecked(value)
             action.toggled.connect(slot)
+        links = QMenu("快捷方式", menu)
+        self._link_actions: dict[str, QAction] = {}
+        for place, text in ((shortcuts.DESKTOP, "桌面快捷方式"), (shortcuts.START_MENU, "开始菜单快捷方式")):
+            action = QAction(text, links)
+            action.setCheckable(True)
+            # triggered 只在用户点的时候发出
+            action.triggered.connect(lambda checked, p=place: self.set_shortcut(p, checked))
+            links.addAction(action)
+            self._link_actions[place] = action
+        self._links_menu = links
+        menu.aboutToShow.connect(self.refresh_shortcuts)
         uninstall_action = QAction("卸载…", menu)
         uninstall_action.triggered.connect(self.uninstall)
         quit_action = QAction("退出", menu)
@@ -268,6 +284,7 @@ class HelperApp(QObject):
         menu.addAction(self._build_action)
         menu.addAction(self._overlay_action)
         menu.addSeparator()
+        self._links_menu_action = menu.addMenu(links)
         menu.addAction(uninstall_action)
         menu.addAction(quit_action)
         tray.setContextMenu(menu)
@@ -364,6 +381,41 @@ class HelperApp(QObject):
         self.main.show_augments(aug)
         self.overlay.show_snapshot(aug if self.show_overlay else None)
 
+    # ---- 快捷方式 -------------------------------------------------------
+
+    @Slot()
+    def refresh_shortcuts(self) -> None:
+        """按桌面和开始菜单里现在的样子更新勾选状态（用户可能自己删过）。"""
+        try:
+            states = self.shortcuts.states()
+            offer = self.shortcuts.should_offer()
+        except Exception as exc:   # 查不了就当没有这个功能，不能影响别的
+            logger.warning("查看快捷方式失败：%s", exc)
+            states, offer = None, False
+        self.main.set_shortcuts(states, offer)
+        if self.tray is not None:
+            self._links_menu_action.setVisible(states is not None)
+            for place, action in self._link_actions.items():
+                action.setChecked(bool(states) and states.get(place) == shortcuts.OURS)
+
+    @Slot(str, bool)
+    def set_shortcut(self, place: str, on: bool) -> bool:
+        """在桌面或开始菜单创建 / 删除快捷方式。返回是否成功。"""
+        label = shortcuts.PLACE_LABEL.get(place, place)
+        try:
+            if on:
+                link = self.shortcuts.create(place)
+                logger.info("已在%s创建快捷方式：%s", label, link)
+            elif self.shortcuts.remove(place):
+                logger.info("已删掉%s的快捷方式", label)
+            ok = True
+        except Exception as exc:
+            logger.warning("%s快捷方式没弄好：%s", label, exc)
+            self.inform("快捷方式", f"{exc}\n\n也可以右键 AramHexHelper.exe →“发送到”→“桌面快捷方式”。")
+            ok = False
+        self.refresh_shortcuts()
+        return ok
+
     # ---- 卸载 -----------------------------------------------------------
 
     def _confirm(self, title: str, text: str) -> bool:
@@ -458,7 +510,7 @@ def run() -> int:
         helper.main.show_normal()
 
     server.newConnection.connect(on_connection)
-    helper.main.show()
+    helper.main.show()   # 顺便看一下有没有快捷方式（没有就在顶上提示）
     helper.start()
     code = app.exec()
     server.close()
