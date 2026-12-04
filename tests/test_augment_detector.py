@@ -6,7 +6,14 @@ import pytest
 
 from aram_helper.data import AugmentIndex
 from aram_helper.data.models import AugmentInfo
-from aram_helper.vision.augment_detector import TITLE_BAND, detect_cards
+from aram_helper.vision.augment_detector import (
+    TITLE_BAND,
+    Slot,
+    detect_cards,
+    missing_slots,
+    recover_card,
+    slot_crop,
+)
 from aram_helper.vision.ocr import OcrLine
 
 from conftest import load
@@ -15,6 +22,7 @@ W, H = 1920, 1080
 BAND_LEFT = W * TITLE_BAND[0]
 BAND_TOP = H * TITLE_BAND[1]
 BAND_HEIGHT = H * (TITLE_BAND[3] - TITLE_BAND[1])
+BAND_WIDTH = W * (TITLE_BAND[2] - TITLE_BAND[0])
 
 
 def line(text, x, y, h=0.02, w=0.05):
@@ -140,3 +148,96 @@ def test_second_half_of_wrapped_title_is_not_its_own_card(english):
         line("Stats!", 0.66, 0.385, w=0.03),
     ]
     assert ids(detect_cards(lines, english, BAND_HEIGHT)) == [1402, 1041, 1404]
+
+
+def test_title_wrapped_onto_three_lines(english):
+    # 四张卡时卡片窄，长名字可能折成三行；最后一行「Stats!」本身也是一个海克斯
+    lines = [
+        line("Goliath", 0.18, 0.385, w=0.05),
+        line("Stats on", 0.38, 0.385, w=0.05),
+        line("Stats on", 0.38, 0.407, w=0.05),
+        line("Stats!", 0.385, 0.429, w=0.03),
+        line("Firebrand", 0.58, 0.385, w=0.05),
+    ]
+    assert ids(detect_cards(lines, english, BAND_HEIGHT)) == [1041, 1402, 1036]
+
+
+def test_wrapped_title_aligned_at_the_bottom_stays_in_the_row(english):
+    # 折行的标题如果是底端对齐，第一行会比别的卡的标题高出一整行
+    lines = [
+        line("Goliath", 0.18, 0.40, w=0.05),
+        line("Courage of the", 0.37, 0.378, w=0.08),
+        line("Colossus", 0.385, 0.40, w=0.05),
+        line("Firebrand", 0.58, 0.40, w=0.05),
+        line("Marksmage", 0.78, 0.40, w=0.05),
+    ]
+    assert ids(detect_cards(lines, english, BAND_HEIGHT)) == [1041, 1018, 1036, 1129]
+
+
+# ---- 推算漏掉的卡 ---------------------------------------------------------------
+
+# 真实截图里四张卡的标题（同 test_four_cards_with_ocr_errors），宽度按每个汉字约 0.0115 个画面宽度
+FOUR = [("坦克引擎", 0.176, 4), ("弹球", 0.387, 2), ("明使者的坚决", 0.561, 6), ("升级:贪欲九头蛇", 0.754, 8)]
+THREE = [("弹跳蜜蜂", 0.298, 4), ("超凡邪恶", 0.478, 4), ("神射法师", 0.663, 4)]
+
+
+def cards_of(index, titles):
+    lines = [line(text, x, 0.397, w=chars * 0.0115) for text, x, chars in titles]
+    return detect_cards(lines, index, BAND_HEIGHT)
+
+
+def screen_x(slot):
+    """推算的卡片中心换回占整个画面宽度的比例。"""
+    return (slot.cx + W * TITLE_BAND[0]) / W
+
+
+@pytest.mark.parametrize("dropped", range(4))
+def test_one_of_four_cards_missing_is_located(index, dropped):
+    titles = [t for i, t in enumerate(FOUR) if i != dropped]
+    slots = missing_slots(cards_of(index, titles), BAND_WIDTH, H)
+    assert len(slots) == 1
+    assert screen_x(slots[0]) == pytest.approx(0.2 + 0.2 * dropped, abs=0.01)
+
+
+def test_two_of_four_cards_missing(index):
+    slots = missing_slots(cards_of(index, FOUR[1:3]), BAND_WIDTH, H)
+    assert [round(screen_x(s), 2) for s in slots] == [0.2, 0.8]
+
+
+def test_complete_rows_have_nothing_missing(index):
+    assert missing_slots(cards_of(index, FOUR), BAND_WIDTH, H) == []
+    assert missing_slots(cards_of(index, THREE), BAND_WIDTH, H) == []
+
+
+def test_one_of_three_cards_missing(index):
+    slots = missing_slots(cards_of(index, THREE[:2]), BAND_WIDTH, H)
+    assert len(slots) == 1 and screen_x(slots[0]) == pytest.approx(0.686, abs=0.01)
+    slots = missing_slots(cards_of(index, [THREE[0], THREE[2]]), BAND_WIDTH, H)
+    assert len(slots) == 1 and screen_x(slots[0]) == pytest.approx(0.5, abs=0.01)
+
+
+def test_layout_that_does_not_fit_is_not_guessed(index):
+    # 两张卡挤在左边、间距又不像一排卡：解释不了就不猜
+    titles = [("坦克引擎", 0.10, 4), ("弹球", 0.17, 2)]
+    assert missing_slots(cards_of(index, titles), BAND_WIDTH, H) == []
+
+
+def test_missing_card_is_read_from_its_own_crop(index):
+    cards = cards_of(index, FOUR[:3])
+    slot = missing_slots(cards, BAND_WIDTH, H)[0]
+    x0, y0, x1, y1 = slot_crop(slot, round(BAND_WIDTH), round(BAND_HEIGHT))
+    assert x0 < slot.cx < x1 and y0 == 0 and y1 == round(BAND_HEIGHT)
+    lines = [
+        line("弹球", 0.62, 0.397, w=0.023),             # 隔壁那张卡露出来的一点，已经认出过
+        line("升级：贪欲九头蛇", 0.754, 0.397, w=0.092),
+        line("伤害", 0.79, 0.45, h=0.015),               # 不在标题那一排
+    ]
+    card = recover_card(lines, index, cards, slot, BAND_HEIGHT)
+    assert card is not None and card.match.augment.name == "升级：贪欲九头蛇"
+
+
+def test_text_away_from_the_missing_card_is_not_used(index):
+    cards = cards_of(index, FOUR[:3])
+    slot = Slot(cx=W * 0.8 - W * TITLE_BAND[0], spacing=W * 0.2)
+    far = [line("不祥契约", 0.66, 0.397, w=0.046)]        # 离这张卡的中心太远
+    assert recover_card(far, index, cards, slot, BAND_HEIGHT) is None

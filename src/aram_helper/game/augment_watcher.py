@@ -5,6 +5,9 @@
 - 卡片在屏幕上时，每次只截图对比几张卡的标题区域（很便宜），标题变了（刷新、选完关掉）
   才马上重新识别；没变就沿用上次的结果，最多 REFRESH_S 秒强制重新识别一次。
   某张卡正在刷新、暂时认不出时，继续盯着它的位置，等它的标题出来再马上识别。
+- 卡片左右对称地排在画面正中（“音乐大师”场地是四张）。认出的几张不对称，说明漏了一张：
+  等那张卡的画面稳定下来，把它单独截出来放大再认一次（整条横带里认不出的，单独放大后常常能认出）。
+  同一个画面只单独认一次，认出的结果在画面不变时一直沿用；实在认不出就在那张卡上标“没认出”。
 
 一局里有四次海克斯选择：开局一次，之后到 7、11、15 级各一次（到了等级要等下次阵亡时才选）。
 ARAMKit 把它们叫“阶段 1~4”，同一个海克斯在不同阶段拿，胜率可能不一样，所以每张卡同时给出
@@ -25,7 +28,18 @@ from PIL import Image, ImageStat
 from aram_helper.data import AramKitClient, AramKitError, AugmentIndex, name_locale_for
 from aram_helper.data.models import AugmentRating
 from aram_helper.game.live_client import LiveClient, champion_id_from_key
-from aram_helper.vision.augment_detector import TITLE_BAND, detect_cards, ocr_scale, unscale_lines
+from aram_helper.vision.augment_detector import (
+    TITLE_BAND,
+    DetectedCard,
+    Slot,
+    detect_cards,
+    missing_slots,
+    ocr_scale,
+    recover_card,
+    slot_crop,
+    slot_title_box,
+    unscale_lines,
+)
 from aram_helper.vision.ocr import OcrLine
 from aram_helper.vision.ocr import OcrEngine, OcrUnavailable, create_engine
 from aram_helper.vision.screen import GameWindow, Rect, ScreenGrabber, find_game_window, make_grabber
@@ -51,6 +65,9 @@ RESUME_S = 20.0
 # 标题区域缩略图（灰度 0~255）平均差超过这个值，就认为标题变了
 TITLE_CHANGE = 8.0
 _THUMB = (32, 8)
+# 单独识别一张卡时再放大几倍（在低分辨率放大的基础上），总共最多放大这么多
+SLOT_UPSCALE = 2.0
+MAX_SLOT_SCALE = 3.0
 # 不知道游戏语言时，同时认这几种语言的名称
 FALLBACK_NAME_LOCALES = ("zh-TW", "en-US")
 # 默认的文字识别模型只认得中文和英文
@@ -90,6 +107,20 @@ def thumbnail(image: Image.Image, box: tuple[int, int, int, int]) -> np.ndarray:
     return np.asarray(small, dtype=np.float32)
 
 
+def _changed(before: np.ndarray, after: np.ndarray) -> bool:
+    return float(np.abs(after - before).mean()) > TITLE_CHANGE
+
+
+@dataclass
+class _SlotState:
+    """一张推算出来、整条横带里没认出的卡。"""
+
+    box: tuple[int, int, int, int]     # 标题大概的位置（截图里的像素）
+    thumb: np.ndarray                  # 上次看到时那块区域的缩略图
+    tried: bool = False                # 这个画面是不是已经单独识别过
+    card: DetectedCard | None = None   # 单独识别认出的卡
+
+
 @dataclass(frozen=True)
 class CardView:
     rating: AugmentRating                       # 全阶段数据
@@ -107,6 +138,7 @@ class AugmentSnapshot:
     champion_name: str = ""
     ocr_lines: tuple[str, ...] = ()   # 这次截图里认出的所有文字，给主窗口显示、排查问题用
     stage: int = 0                    # 这局第几次选海克斯（1~4），不知道时为 0
+    missing: tuple[Rect, ...] = ()    # 推算出有卡、但没认出来的位置（标题大概在屏幕上的位置）
     # 最近一次拿去识别的截图（游戏画面中间放海克斯标题的一条），只放内存里，导出诊断信息时用
     capture: Image.Image | None = field(default=None, compare=False, repr=False)
 
@@ -146,6 +178,7 @@ class AugmentWatcher:
         self._idle: AugmentSnapshot | None = None      # 上次没认出卡片时的结果
         self._expected = 0                               # 这次选择界面最多认出过几张卡
         self._prints: list[tuple[tuple[int, int, int, int], np.ndarray]] = []
+        self._slots: list[_SlotState] = []               # 推算出来、整条横带里没认出的卡
         self._last_note = ""
         self._last_logged_cards: tuple[int, ...] = ()
         self.ocr_count = 0                               # 一共识别了几次（测试和诊断用）
@@ -329,6 +362,10 @@ class AugmentWatcher:
         self.ocr_count += 1
         ocr_text = tuple(line.text for line in lines)
         cards = detect_cards(lines, index, band.height)
+        missing: list[tuple[int, int, int, int]] = []
+        if cards:
+            cards, missing, slot_text = self._recover_missing(engine, image, cards, index, window.rect.height)
+            ocr_text += slot_text
 
         if not cards:
             if self._last is not None and now - self._last_at < HOLD_S:
@@ -352,17 +389,76 @@ class AugmentWatcher:
             rect = Rect(band.left + round(line.x), band.top + round(line.y), round(line.w), round(line.h))
             others = tuple(a.name for a in card.match.candidates if a.id != card.match.augment.id)
             views.append(CardView(rating, rect, others, stage_rating))
+        gaps = tuple(Rect(band.left + x0, band.top + y0, x1 - x0, y1 - y0) for x0, y0, x1, y1 in missing)
         snap = AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
-                               cards=tuple(views), ocr_lines=ocr_text, stage=stage, capture=image)
-        if self._last is not None and snap.cards == self._last.cards:
+                               cards=tuple(views), ocr_lines=ocr_text, stage=stage, capture=image, missing=gaps)
+        if self._last is not None and snap == self._last:
             snap = self._last  # 内容没变就沿用原来的对象，界面不用重画
         self._expected = max(self._expected, len(cards))
         boxes = [title_box(card.line, image.width, image.height) for card in cards]
-        # 这次没认出来的卡（比如正在播刷新动画）也继续盯着它原来的位置，它的标题一出来就重新识别
+        # 推算出来但没认出的卡、这次没认出来的卡（比如正在播刷新动画）也继续盯着它们的位置，
+        # 标题一出来或者一变就重新识别
+        boxes += [box for box in missing if not any(_same_column(box, b) for b in boxes)]
         boxes += [box for box, _ in self._prints if not any(_same_column(box, b) for b in boxes)]
         self._prints = [(box, thumbnail(image, box)) for box in boxes]
         self._last, self._last_at, self._idle = snap, now, None
         return snap
+
+    def _recover_missing(
+        self, engine: OcrEngine, image: Image.Image, cards: list[DetectedCard], index: AugmentIndex, game_height: int
+    ) -> tuple[list[DetectedCard], list[tuple[int, int, int, int]], tuple[str, ...]]:
+        """按左右对称推算有没有漏掉的卡，漏掉的单独截出来放大再认。
+
+        返回 (加上补认出来的卡, 还是没认出的卡的标题区域, 单独识别时读到的文字)。
+        刚出现或者还在变（比如正在播动画）的卡先不单独识别，等下一次画面没变时再认；
+        同一个画面只单独认一次，之后一直沿用那次的结果。画面变了（比如鼠标移上去卡片发亮）
+        但还没重新认出来之前，先接着显示上次认出的，免得标签一闪一闪。
+        """
+        slots = missing_slots(cards, image.width, game_height)
+        order = sorted([c.line.cx for c in cards] + [slot.cx for slot in slots])
+        states: list[_SlotState] = []
+        missing: list[tuple[int, int, int, int]] = []
+        texts: list[str] = []
+        found: list[DetectedCard] = []
+        for slot in slots:
+            box = slot_title_box(slot, cards, image.width, image.height)
+            thumb = thumbnail(image, box)
+            state = next((s for s in self._slots if _same_column(s.box, box)), None)
+            if state is None or _changed(state.thumb, thumb):
+                # 新出现的，或者画面变了：等它稳定下来再认
+                state = _SlotState(box, thumb, card=state.card if state is not None else None)
+            elif not state.tried:
+                state.card, text = self._read_slot(engine, image, slot, cards, index, game_height)
+                state.tried = True
+                position = order.index(slot.cx) + 1
+                texts.append(f"[单独识别第 {position} 张] {text}")
+                if state.card is None:
+                    logger.info("第 %d 张卡没认出来，单独识别读到：%s", position, text or "（没有文字）")
+                else:
+                    logger.info("第 %d 张卡单独识别认出：%s", position, state.card.match.augment.name)
+            states.append(state)
+            if state.card is not None and all(state.card.match.augment.id != c.match.augment.id for c in cards):
+                found.append(state.card)
+            else:
+                missing.append(box)
+        self._slots = states
+        if found:
+            cards = sorted([*cards, *found], key=lambda c: c.line.cx)
+        return cards, missing, tuple(texts)
+
+    def _read_slot(self, engine: OcrEngine, image: Image.Image, slot: Slot, cards: list[DetectedCard],
+                   index: AugmentIndex, game_height: int) -> tuple[DetectedCard | None, str]:
+        """把一张卡单独截出来、放大后识别。"""
+        x0, y0, x1, y1 = slot_crop(slot, image.width, image.height)
+        crop = image.crop((x0, y0, x1, y1))
+        scale = min(MAX_SLOT_SCALE, ocr_scale(game_height) * SLOT_UPSCALE)
+        crop = crop.resize((round(crop.width * scale), round(crop.height * scale)), Image.BICUBIC)
+        lines = [
+            OcrLine(line.text, line.x + x0, line.y + y0, line.w, line.h, line.score)
+            for line in unscale_lines(engine.recognize(crop), scale)
+        ]
+        self.ocr_count += 1
+        return recover_card(lines, index, cards, slot, image.height), " ".join(line.text for line in lines)
 
     def _should_rescan(self, image: Image.Image, now: float) -> bool:
         """卡片在屏幕上时，这次要不要重新识别。"""
@@ -370,13 +466,15 @@ class AugmentWatcher:
         if since >= REFRESH_S or self._titles_changed(image):
             return True
         missing = self._last is not None and len(self._last.cards) < self._expected
-        return missing and since >= MISSING_RESCAN_S
+        # 推算出来的卡还没单独认过：隔一会儿画面稳定了再认
+        waiting = any(not state.tried for state in self._slots)
+        return (missing or waiting) and since >= MISSING_RESCAN_S
 
     def _titles_changed(self, image: Image.Image) -> bool:
         for box, before in self._prints:
             if box[2] > image.width or box[3] > image.height:
                 return True
-            if float(np.abs(thumbnail(image, box) - before).mean()) > TITLE_CHANGE:
+            if _changed(before, thumbnail(image, box)):
                 return True
         return False
 
@@ -384,6 +482,7 @@ class AugmentWatcher:
         self._last = None
         self._expected = 0
         self._prints = []
+        self._slots = []
         if self._screen_ids:  # 选择界面关掉了（多半是选完了），记下来，下次出现时再判断是不是同一次
             self._prev_screen_ids, self._prev_screen_end = self._screen_ids, now
             self._screen_ids = frozenset()

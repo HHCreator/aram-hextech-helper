@@ -2,6 +2,7 @@
 
 每个标签两行：上面是全阶段数据，下面是这一次选择（阶段 1~4）的数据。每行是 tier、
 你这个英雄拿这张卡的胜率、和你这个英雄平均胜率的差距；★ 是几张里全阶段胜率最高的。
+推算出有卡、但没认出来的位置，显示一个灰色的“这张没认出来”，免得以为只有这几张。
 
 鼠标点击会穿透这个窗口落到游戏上，它不接收任何输入，也不改动游戏画面。
 窗口只有几个标签那么大（不是整个游戏画面），而且只在识别结果变化时重画，
@@ -53,6 +54,23 @@ def label_rects(snap: AugmentSnapshot, dpr: float) -> list[QRectF]:
     return rects
 
 
+def missing_rects(snap: AugmentSnapshot, dpr: float) -> list[QRectF]:
+    """没认出来的卡的提示标签：和别的标签一样大，放在那张卡标题的上方。"""
+    g = snap.game_rect
+    height = label_height(snap)
+    rects = []
+    for m in snap.missing:
+        cx = (m.left - g.left + m.width / 2) / dpr
+        top = (m.top - g.top) / dpr
+        rects.append(QRectF(cx - LABEL_W / 2, top - height - GAP, LABEL_W, height))
+    return rects
+
+
+def _shown_part(snap: AugmentSnapshot) -> tuple:
+    """悬浮层上画出来的那些内容。"""
+    return snap.game_rect, snap.cards, snap.missing, snap.stage
+
+
 def _best_index(cards: tuple[CardView, ...]) -> int | None:
     """有英雄专属数据的卡里胜率最高的一张。"""
     best, best_rate = None, -1.0
@@ -77,20 +95,23 @@ class AugmentOverlay(QWidget):
         self.setWindowTitle("海克斯评级")
         self._snap = AugmentSnapshot()
         self._labels: list[QRectF] = []   # 每张卡的标签在本窗口里的位置
+        self._gaps: list[QRectF] = []     # 没认出来的卡的提示在本窗口里的位置
 
     def show_snapshot(self, snap: AugmentSnapshot | None) -> None:
         if snap is None or not snap.visible:
             self._snap = AugmentSnapshot()
             self._labels = []
+            self._gaps = []
             self.hide()
             return
-        if snap == self._snap and self.isVisible():
-            return
+        if _shown_part(snap) == _shown_part(self._snap) and self.isVisible():
+            return  # 只是识别到的其他文字变了，标签不用重画
         screen = QGuiApplication.primaryScreen()
         dpr = screen.devicePixelRatio() if screen else 1.0
         rects = label_rects(snap, dpr)
+        gaps = missing_rects(snap, dpr)
         bounds = rects[0]
-        for rect in rects[1:]:
+        for rect in rects[1:] + gaps:
             bounds = bounds.united(rect)
         bounds = bounds.adjusted(-MARGIN, -MARGIN, MARGIN, MARGIN)
         left = math.floor(snap.game_rect.left / dpr + bounds.left())
@@ -100,6 +121,7 @@ class AugmentOverlay(QWidget):
         offset_x = left - snap.game_rect.left / dpr
         offset_y = top - snap.game_rect.top / dpr
         self._labels = [rect.translated(-offset_x, -offset_y) for rect in rects]
+        self._gaps = [rect.translated(-offset_x, -offset_y) for rect in gaps]
         self._snap = snap
         self.setGeometry(left, top, right - left, bottom - top)
         if not self.isVisible():
@@ -115,7 +137,19 @@ class AugmentOverlay(QWidget):
         best = _best_index(snap.cards)
         for i, (card, rect) in enumerate(zip(snap.cards, self._labels)):
             self._paint_label(painter, rect, card, i == best)
+        for rect in self._gaps:
+            self._paint_missing(painter, rect)
         painter.end()
+
+    def _paint_missing(self, p: QPainter, rect: QRectF) -> None:
+        path = QPainterPath()
+        path.addRoundedRect(rect, 6, 6)
+        p.fillPath(path, QColor(16, 20, 30, 170))
+        p.setPen(QPen(QColor(255, 255, 255, 40), 1))
+        p.drawPath(path)
+        p.setPen(QColor("#9aa3b5"))
+        p.setFont(QFont(FONT, 10))
+        p.drawText(rect, Qt.AlignmentFlag.AlignCenter, "这张没认出来")
 
     def _paint_label(self, p: QPainter, rect: QRectF, card: CardView, is_best: bool) -> None:
         path = QPainterPath()
