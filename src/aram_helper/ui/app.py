@@ -7,6 +7,7 @@
   很便宜），标题变了才做文字识别。结果有变化才通知界面，主线程只负责刷新界面。
 - 程序以低优先级、效率模式运行，游戏要用 CPU 时先让游戏用。
 - 同一时间只运行一个：再次双击时，把已经在运行的那个主窗口叫出来。
+- 主窗口和托盘菜单里有“卸载…”：确认后交给卸载脚本，程序退出，脚本删掉程序文件（见 uninstall.py）。
 """
 
 from __future__ import annotations
@@ -15,14 +16,16 @@ import dataclasses
 import getpass
 import hashlib
 import logging
+import os
 import sys
 import time
 
 from PySide6.QtCore import QMetaObject, QObject, Qt, QThread, QTimer, Signal, Slot
 from PySide6.QtGui import QAction
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
+from aram_helper import uninstall
 from aram_helper.data import AramKitClient
 from aram_helper.priority import yield_to_game
 from aram_helper.game.augment_watcher import AugmentSnapshot, AugmentWatcher
@@ -209,6 +212,7 @@ class HelperApp(QObject):
         self.main.overlay_option_changed.connect(self.set_show_overlay)
         self.main.build_option_changed.connect(self.set_show_build)
         self.main.quit_requested.connect(self.quit)
+        self.main.uninstall_requested.connect(self.uninstall)
         self.tier.quit_requested.connect(self.quit)
         self.tier.hide_requested.connect(self.dismiss_tier)
         self.tier.open_main_requested.connect(self.main.show_normal)
@@ -221,6 +225,11 @@ class HelperApp(QObject):
 
         self._thread: QThread | None = None
         self._worker: PollWorker | None = None
+        # 卸载用到的几样东西，测试里换掉
+        self.app_folder = uninstall.app_folder
+        self.launch_uninstaller = uninstall.launch
+        self.confirm = self._confirm
+        self.inform = self._inform
         if start_worker:
             self.start()
 
@@ -248,6 +257,8 @@ class HelperApp(QObject):
             action.setCheckable(True)
             action.setChecked(value)
             action.toggled.connect(slot)
+        uninstall_action = QAction("卸载…", menu)
+        uninstall_action.triggered.connect(self.uninstall)
         quit_action = QAction("退出", menu)
         quit_action.triggered.connect(self.quit)
         menu.addAction(open_action)
@@ -257,6 +268,7 @@ class HelperApp(QObject):
         menu.addAction(self._build_action)
         menu.addAction(self._overlay_action)
         menu.addSeparator()
+        menu.addAction(uninstall_action)
         menu.addAction(quit_action)
         tray.setContextMenu(menu)
         self._tray_menu = menu  # 保持引用
@@ -351,6 +363,45 @@ class HelperApp(QObject):
     def on_augments(self, aug: AugmentSnapshot | None) -> None:
         self.main.show_augments(aug)
         self.overlay.show_snapshot(aug if self.show_overlay else None)
+
+    # ---- 卸载 -----------------------------------------------------------
+
+    def _confirm(self, title: str, text: str) -> bool:
+        box = QMessageBox(QMessageBox.Icon.Question, title, text,
+                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self.main)
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        box.button(QMessageBox.StandardButton.Yes).setText("卸载")
+        box.button(QMessageBox.StandardButton.No).setText("取消")
+        box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)   # 从托盘点的时候主窗口可能藏着
+        return box.exec() == QMessageBox.StandardButton.Yes
+
+    def _inform(self, title: str, text: str) -> None:
+        QMessageBox.information(self.main, title, text)
+
+    @Slot()
+    def uninstall(self) -> bool:
+        """确认后启动卸载脚本并退出。返回是否真的开始卸载了。"""
+        folder = self.app_folder()
+        if folder is None:
+            self.inform("卸载", "现在是从源码运行的，没有要卸载的程序文件夹。\n"
+                                "（用 pip 装的可以运行 py -m pip uninstall aram-hextech-helper）")
+            return False
+        text = (f"要卸载{APP_NAME}吗？\n\n"
+                f"程序会先退出，然后删除程序文件：\n{folder}\n\n"
+                "同时清理 Windows 记下的托盘图标、通知设置等记录（只限本程序）。\n"
+                "不会动英雄联盟的任何文件；你导出的诊断文件也不会删。")
+        if not self.confirm(f"卸载{APP_NAME}", text):
+            return False
+        try:
+            self.launch_uninstaller(folder, os.getpid())
+        except Exception as exc:
+            logger.warning("启动卸载失败：%s", exc)
+            self.inform("卸载", f"没能启动卸载：{exc}\n\n"
+                                f"可以先退出程序，再双击程序文件夹里的“卸载.bat”。")
+            return False
+        logger.info("开始卸载，程序退出")
+        self.quit()
+        return True
 
     # ---- 启动和退出 -----------------------------------------------------
 

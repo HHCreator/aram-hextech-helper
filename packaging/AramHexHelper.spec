@@ -4,7 +4,7 @@
     py -m pip install -e ".[build]"
     py -m PyInstaller packaging/AramHexHelper.spec --noconfirm
 
-结果在 dist/AramHexHelper/。不用单文件模式：单文件每次启动都要先解压到临时目录，
+结果在 dist/AramHexHelper/（另外放了 卸载.bat 和 使用说明.txt）。不用单文件模式：单文件每次启动都要先解压到临时目录，
 启动慢，也更容易被杀毒软件误报。
 """
 
@@ -91,3 +91,15 @@ exe = EXE(
     uac_admin=False,  # 不需要管理员权限
 )
 coll = COLLECT(exe, a.binaries, a.datas, name="AramHexHelper", upx=False)
+
+# 程序文件夹里再放两个给用户看的文件：卸载.bat（调用 _internal 里的 uninstall.ps1）和使用说明.txt。
+# .bat 只能是 ASCII + CRLF（cmd 按系统代码页读）；txt 用带 BOM 的 UTF-8，记事本一定能认出中文。
+EXTRAS = (
+    ("uninstall.bat", "卸载.bat", "ascii"),
+    ("README-dist.txt", "使用说明.txt", "utf-8-sig"),
+)
+for source, target, encoding in EXTRAS:
+    with open(os.path.join(SPECPATH, source), encoding="utf-8-sig") as f:
+        text = f.read().replace("\r\n", "\n").replace("\n", "\r\n")
+    with open(os.path.join(DISTPATH, "AramHexHelper", target), "w", encoding=encoding, newline="") as f:
+        f.write(text)

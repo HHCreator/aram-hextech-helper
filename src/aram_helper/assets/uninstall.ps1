@@ -1,0 +1,386 @@
+﻿<#
+海克斯大乱斗助手 卸载脚本
+
+只清理当前用户下属于本程序的东西，不需要管理员权限，不碰英雄联盟的任何文件：
+  1. 关掉从这个文件夹运行的助手；
+  2. 删除程序文件（AramHexHelper.exe、_internal 文件夹、卸载.bat、使用说明.txt），
+     文件夹空了再把文件夹删掉；文件夹里不认识的文件一律不删；
+  3. 清理 Windows 自动记下的、只和本程序有关的记录：托盘图标设置、通知设置、程序名称缓存、
+     兼容性记录、使用记录，以及指向已删除程序的快捷方式和开机启动项。
+你导出的诊断文件不会删除（它们在你自己选的位置）。
+
+一般不用手动运行：双击程序文件夹里的“卸载.bat”，或在主窗口 / 托盘菜单里点“卸载…”。
+手动运行：
+  powershell -NoProfile -ExecutionPolicy Bypass -File uninstall.ps1 -AppDir <程序文件夹>
+
+退出码：0 卸载完成；1 用户取消；2 这个文件夹不是本程序；3 卸载了，但有东西没删掉。
+这个文件必须保存成带 BOM 的 UTF-8，Windows PowerShell 5.1 才能读对里面的中文。
+#>
+param(
+    [Parameter(Mandatory = $true)][string]$AppDir,
+    [int]$WaitPid = 0,          # 从程序里卸载时：先等这个进程（程序自己）退出
+    [switch]$Yes,               # 不再问“确定吗”（程序里已经问过）
+    [switch]$Silent,            # 不弹任何窗口，结果打印出来（自动测试用）
+    [switch]$CleanupScript      # 结束时删掉脚本自己（程序会先把脚本复制到临时文件夹再运行）
+)
+
+$ErrorActionPreference = 'Stop'
+$ExeName = 'AramHexHelper.exe'
+$ProcessName = 'AramHexHelper'
+$AppTitle = '海克斯大乱斗助手'
+# 程序文件夹里属于本程序的东西（打包时生成，见 packaging/AramHexHelper.spec）
+$OwnFiles = @($ExeName, '卸载.bat', '使用说明.txt')
+# 万一以后的版本用 Qt 存过设置或缓存，会放在这些名字下面；现在的版本不写这些
+$OwnNames = @($AppTitle, 'AramHexHelper', 'aram-hextech-helper')
+
+$Removed = New-Object System.Collections.Generic.List[string]
+$Cleaned = New-Object System.Collections.Generic.List[string]
+$Problems = New-Object System.Collections.Generic.List[string]
+
+function Show-Box([string]$Text, [string]$Buttons = 'OK', [string]$Icon = 'Information') {
+    if ($Silent) {
+        Write-Host $Text
+        return 'Yes'
+    }
+    Add-Type -AssemblyName System.Windows.Forms
+    $owner = New-Object System.Windows.Forms.Form
+    $owner.TopMost = $true   # 没有控制台窗口时，对话框也要显示在最前面
+    try {
+        return [string][System.Windows.Forms.MessageBox]::Show($owner, $Text, "$AppTitle - 卸载", $Buttons, $Icon)
+    } finally {
+        $owner.Dispose()
+    }
+}
+
+function Test-OurExe([string]$Text) {
+    return [bool]($Text -and $Text -like "*$ExeName*")
+}
+
+# ---- 0. 确认是本程序的文件夹 ------------------------------------------------
+
+try {
+    $AppDir = [System.IO.Path]::GetFullPath($AppDir.Trim().Trim('"'))
+} catch {
+    Show-Box "文件夹路径不对，没有删除任何东西：`n$AppDir" 'OK' 'Warning' | Out-Null
+    exit 2
+}
+if ($AppDir.Length -gt 3) { $AppDir = $AppDir.TrimEnd('\') }
+
+$ExePath = Join-Path $AppDir $ExeName
+$Internal = Join-Path $AppDir '_internal'
+$HasExe = Test-Path -LiteralPath $ExePath -PathType Leaf
+$HasInternal = Test-Path -LiteralPath (Join-Path $Internal 'aram_helper') -PathType Container
+if (-not $HasExe -and -not $HasInternal) {
+    Show-Box "这个文件夹里没有找到$($AppTitle)，没有删除任何东西：`n$AppDir" 'OK' 'Warning' | Out-Null
+    exit 2
+}
+
+# 文件夹被删掉之前，先离开它（当前目录在里面时删不掉）
+try { [System.IO.Directory]::SetCurrentDirectory([System.IO.Path]::GetTempPath()) } catch { }
+try { Set-Location -LiteralPath ([System.IO.Path]::GetTempPath()) } catch { }
+
+if (-not $Yes -and -not $Silent) {
+    $question = "要卸载$($AppTitle)吗？`n`n" +
+        "· 关闭正在运行的助手`n" +
+        "· 删除程序文件：$AppDir`n" +
+        "· 清理 Windows 记下的托盘图标、通知设置等记录（只限本程序）`n`n" +
+        "不会动英雄联盟的任何文件；你导出的诊断文件也不会删。"
+    if ((Show-Box $question 'YesNo' 'Question') -ne 'Yes') { exit 1 }
+}
+
+# ---- 1. 关掉正在运行的助手 --------------------------------------------------
+
+if ($WaitPid -gt 0) {
+    # 从程序里点的“卸载”：程序会自己退出，等它一会儿
+    try { Wait-Process -Id $WaitPid -Timeout 20 -ErrorAction Stop } catch { }
+}
+
+function Get-OurProcesses {
+    @(Get-Process -Name $ProcessName -ErrorAction SilentlyContinue | Where-Object {
+        $path = $null
+        try { $path = $_.Path } catch { }
+        $path -and ([System.IO.Path]::GetFullPath($path) -ieq $ExePath)
+    })
+}
+
+foreach ($proc in (Get-OurProcesses)) {
+    try {
+        Stop-Process -Id $proc.Id -Force -ErrorAction Stop
+        [void]$proc.WaitForExit(5000)
+    } catch {
+        $Problems.Add("没能关掉正在运行的助手（进程 $($proc.Id)）：$($_.Exception.Message)")
+    }
+}
+
+# ---- 2. 删除程序文件 --------------------------------------------------------
+
+function Remove-WithRetry([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $message = ''
+    for ($i = 0; $i -lt 20; $i++) {
+        try {
+            Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+        } catch {
+            $message = $_.Exception.Message
+        }
+        if (-not (Test-Path -LiteralPath $Path)) {
+            $Removed.Add($Path)
+            return
+        }
+        Start-Sleep -Milliseconds 500   # 程序刚退出时文件可能还被占用一小会儿
+    }
+    $Problems.Add("删不掉：$Path（$message）")
+}
+
+function Get-ProtectedFolders {
+    $list = New-Object System.Collections.Generic.List[string]
+    foreach ($name in 'UserProfile', 'Desktop', 'DesktopDirectory', 'MyDocuments', 'ApplicationData',
+                      'LocalApplicationData', 'ProgramFiles', 'ProgramFilesX86', 'Windows', 'StartMenu',
+                      'Programs', 'Startup', 'CommonDesktopDirectory') {
+        try { $list.Add([Environment]::GetFolderPath($name)) } catch { }
+    }
+    try { $list.Add((New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path) } catch { }
+    $list.Add((Join-Path $env:USERPROFILE 'Downloads'))
+    $list.Add([System.IO.Path]::GetTempPath())
+    @($list | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') })
+}
+
+function Remove-IfEmpty([string]$Path) {
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path -PathType Container)) { return $false }
+    $full = $Path.TrimEnd('\')
+    if ($full -match '^[A-Za-z]:$') { return $false }                         # 整个磁盘
+    if ((Get-ProtectedFolders) -contains $full) { return $false }             # 桌面、下载等
+    if (@(Get-ChildItem -LiteralPath $Path -Force -ErrorAction SilentlyContinue).Count -gt 0) { return $false }
+    try {
+        Remove-Item -LiteralPath $Path -Force -ErrorAction Stop
+        $Removed.Add($Path)
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+Remove-WithRetry $ExePath
+if ($HasInternal) {
+    # _internal 是 PyInstaller 打包程序的公用名字。同一个文件夹里还有别的程序时，可能是它的，不删
+    $otherExe = @(Get-ChildItem -LiteralPath $AppDir -Filter '*.exe' -File -Force -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -ine $ExeName })
+    if ($otherExe.Count -gt 0) {
+        $Problems.Add("文件夹里还有别的程序（$($otherExe[0].Name)），为了不弄坏它，没有删 _internal 文件夹：$Internal")
+    } else {
+        Remove-WithRetry $Internal
+    }
+}
+foreach ($name in $OwnFiles) {
+    if ($name -ne $ExeName) { Remove-WithRetry (Join-Path $AppDir $name) }
+}
+
+$LeftInFolder = @()
+if (Remove-IfEmpty $AppDir) {
+    # 用 Windows 自带的“全部解压缩”时，外面还会多一层以压缩包命名的文件夹
+    $parent = Split-Path -Parent $AppDir
+    if ($parent -and (Split-Path -Leaf $parent) -like 'AramHexHelper*') { [void](Remove-IfEmpty $parent) }
+} elseif (Test-Path -LiteralPath $AppDir) {
+    $LeftInFolder = @(Get-ChildItem -LiteralPath $AppDir -Force -ErrorAction SilentlyContinue |
+        Select-Object -First 5 -ExpandProperty Name)
+}
+
+# ---- 3. 清理 Windows 记下的、只和本程序有关的记录（只动当前用户） --------------
+
+$HKCU = [Microsoft.Win32.Registry]::CurrentUser
+
+# 删掉某个注册表项下面符合条件的值。$Match 收到 (值名, 打开的项)。
+function Remove-RegValues([string]$SubKey, [scriptblock]$Match, [string]$Label) {
+    $key = $null
+    try {
+        $key = $HKCU.OpenSubKey($SubKey, $true)
+        if ($null -eq $key) { return }
+        foreach ($name in $key.GetValueNames()) {
+            if (-not (& $Match $name $key)) { continue }
+            try {
+                $key.DeleteValue($name, $false)
+                $Cleaned.Add($Label)
+            } catch {
+                $Problems.Add("没能清理$Label：$name（$($_.Exception.Message)）")
+            }
+        }
+    } catch {
+        # 这一项读不了（不存在、没权限），跳过
+    } finally {
+        if ($key) { $key.Close() }
+    }
+}
+
+# 删掉某个注册表项下面符合条件的子项（整棵）。$Match 收到 (子项名, 打开的子项)。$Depth > 1 时往下找几层。
+function Remove-RegSubKeys([string]$SubKey, [scriptblock]$Match, [string]$Label, [int]$Depth = 1) {
+    $key = $null
+    try {
+        $key = $HKCU.OpenSubKey($SubKey, $true)
+        if ($null -eq $key) { return }
+        foreach ($child in $key.GetSubKeyNames()) {
+            $hit = $false
+            $childKey = $null
+            try {
+                $childKey = $key.OpenSubKey($child)
+                $hit = [bool](& $Match $child $childKey)
+            } catch {
+            } finally {
+                if ($childKey) { $childKey.Close() }
+            }
+            if ($hit) {
+                try {
+                    $key.DeleteSubKeyTree($child, $false)
+                    $Cleaned.Add($Label)
+                } catch {
+                    $Problems.Add("没能清理$Label：$child（$($_.Exception.Message)）")
+                }
+            } elseif ($Depth -gt 1) {
+                Remove-RegSubKeys "$SubKey\$child" $Match $Label ($Depth - 1)
+            }
+        }
+    } catch {
+    } finally {
+        if ($key) { $key.Close() }
+    }
+}
+
+function ConvertFrom-Rot13([string]$Text) {
+    $chars = $Text.ToCharArray()
+    for ($i = 0; $i -lt $chars.Length; $i++) {
+        $c = [int]$chars[$i]
+        if ($c -ge 65 -and $c -le 90) { $chars[$i] = [char](65 + ($c - 65 + 13) % 26) }
+        elseif ($c -ge 97 -and $c -le 122) { $chars[$i] = [char](97 + ($c - 97 + 13) % 26) }
+    }
+    return -join $chars
+}
+
+# 从命令行里取出 exe 路径："C:\...\AramHexHelper.exe" --参数
+function Get-ExeFromCommand([string]$Command) {
+    if ($Command -match '(?i)"?([^"]*?AramHexHelper\.exe)') { return $Matches[1].Trim() }
+    return $null
+}
+
+$NameMatch = { param($name, $key) Test-OurExe $name }
+
+# 托盘图标设置（Windows 11：设置 → 个性化 → 任务栏 → 其他系统托盘图标）
+Remove-RegSubKeys 'Control Panel\NotifyIconSettings' {
+    param($name, $key)
+    $key -and (Test-OurExe ([string]$key.GetValue('ExecutablePath', '')))
+} '托盘图标设置'
+
+# 通知设置（设置 → 系统 → 通知 里的应用列表）
+Remove-RegSubKeys 'Software\Microsoft\Windows\CurrentVersion\Notifications\Settings' { param($name, $key) $name -like '*AramHexHelper*' } '通知设置' 4
+Remove-RegSubKeys 'Software\Microsoft\Windows\CurrentVersion\PushNotifications\Backup' { param($name, $key) $name -like '*AramHexHelper*' } '通知设置' 4
+
+# 程序名称缓存、兼容性记录、任务栏使用记录、跳转列表记录
+Remove-RegValues 'Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache' $NameMatch '程序名称缓存'
+foreach ($sub in 'Compatibility Assistant\Store', 'Compatibility Assistant\Persisted', 'Layers') {
+    Remove-RegValues "Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\$sub" $NameMatch '兼容性记录'
+}
+foreach ($sub in 'AppSwitched', 'AppLaunch', 'ShowJumpView', 'AppBadgeUpdated', 'AppBadgeCleared') {
+    Remove-RegValues "Software\Microsoft\Windows\CurrentVersion\Explorer\FeatureUsage\$sub" $NameMatch '任务栏使用记录'
+}
+Remove-RegValues 'Software\Microsoft\Windows\CurrentVersion\Search\JumplistData' $NameMatch '跳转列表记录'
+
+# 运行次数记录（UserAssist，值名是 ROT13 编码的路径）
+$userAssist = $null
+try { $userAssist = $HKCU.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist') } catch { }
+if ($userAssist) {
+    foreach ($guid in $userAssist.GetSubKeyNames()) {
+        Remove-RegValues "Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist\$guid\Count" {
+            param($name, $key) Test-OurExe (ConvertFrom-Rot13 $name)
+        } '运行次数记录'
+    }
+    $userAssist.Close()
+}
+
+# 开机启动项：程序自己从不添加；如果手动加过、指向的程序已经删掉了，就一起删掉
+$runNames = New-Object System.Collections.Generic.List[string]
+Remove-RegValues 'Software\Microsoft\Windows\CurrentVersion\Run' {
+    param($name, $key)
+    $exe = Get-ExeFromCommand ([string]$key.GetValue($name, ''))
+    $gone = $exe -and -not (Test-Path -LiteralPath $exe)
+    if ($gone) { $runNames.Add($name) }
+    $gone
+} '开机启动项'
+Remove-RegValues 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' {
+    param($name, $key) $runNames -contains $name
+} '开机启动项'
+
+# 以本程序命名的设置（现在的版本不写，以防万一）
+foreach ($name in $OwnNames) {
+    try {
+        $own = $HKCU.OpenSubKey("Software\$name")
+        if ($own) {
+            $own.Close()
+            $HKCU.DeleteSubKeyTree("Software\$name", $false)
+            $Cleaned.Add('程序设置')
+        }
+    } catch { }
+}
+foreach ($base in $env:APPDATA, $env:LOCALAPPDATA) {
+    if (-not $base) { continue }
+    foreach ($name in $OwnNames) { Remove-WithRetry (Join-Path $base $name) }
+}
+
+# 以前从程序里卸载时留下的临时脚本
+try {
+    Get-ChildItem -LiteralPath ([System.IO.Path]::GetTempPath()) -Filter 'aram-helper-uninstall*.ps1' -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -ne $PSCommandPath } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+} catch { }
+
+# 指向已删除程序的快捷方式（桌面、开始菜单、启动文件夹）
+try {
+    $shell = New-Object -ComObject WScript.Shell
+    $places = @(
+        @{ Path = [Environment]::GetFolderPath('Desktop'); Recurse = $false },
+        @{ Path = [Environment]::GetFolderPath('Programs'); Recurse = $true }   # 含“启动”文件夹
+    )
+    foreach ($place in $places) {
+        if (-not $place.Path -or -not (Test-Path -LiteralPath $place.Path)) { continue }
+        $recurse = [bool]$place.Recurse
+        $links = @(Get-ChildItem -LiteralPath $place.Path -Filter '*.lnk' -File -Recurse:$recurse -ErrorAction SilentlyContinue)
+        foreach ($link in $links) {
+            $target = $null
+            try { $target = $shell.CreateShortcut($link.FullName).TargetPath } catch { }
+            if ((Test-OurExe $target) -and -not (Test-Path -LiteralPath $target)) {
+                try {
+                    Remove-Item -LiteralPath $link.FullName -Force -ErrorAction Stop
+                    $Cleaned.Add('快捷方式')
+                } catch {
+                    $Problems.Add("没能删掉快捷方式：$($link.FullName)")
+                }
+            }
+        }
+    }
+} catch { }
+
+# ---- 4. 结果 ----------------------------------------------------------------
+
+$lines = @()
+if ($Problems.Count -eq 0) {
+    $lines += "$($AppTitle)已经卸载。"
+} else {
+    $lines += "$($AppTitle)卸载完了，但有几处没处理好："
+    $lines += ($Problems | ForEach-Object { "· $_" })
+    $lines += "可以重启电脑后再运行一次卸载，或者手动删掉上面的文件。"
+}
+$lines += ''
+$lines += "删除了 $($Removed.Count) 项程序文件，清理了 $($Cleaned.Count) 条 Windows 记录。"
+if ($LeftInFolder.Count -gt 0) {
+    $lines += "程序文件夹里还有不是本程序的文件，没有删：$AppDir（$($LeftInFolder -join '、')）"
+}
+$lines += '没有动英雄联盟的任何文件；你导出的诊断文件也没有删。'
+$lines += '下载的压缩包（AramHexHelper-…-win64.zip）如果还在，可以自己删掉。'
+$lines += '如果把它固定到了任务栏或“开始”，右键图标选“取消固定”就行。'
+
+if ($CleanupScript -and $PSCommandPath) {
+    try { Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue } catch { }
+}
+
+$icon = 'Information'
+if ($Problems.Count -gt 0) { $icon = 'Warning' }
+Show-Box ($lines -join "`n") 'OK' $icon | Out-Null
+if ($Problems.Count -gt 0) { exit 3 }
+exit 0

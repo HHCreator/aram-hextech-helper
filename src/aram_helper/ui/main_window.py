@@ -1,4 +1,4 @@
-"""主窗口：在任务栏里显示，看各环节的状态、开关小窗、导出或复制诊断信息。
+"""主窗口：在任务栏里显示，看各环节的状态、开关小窗、导出或复制诊断信息、卸载。
 
 最小化或点关闭都会收进托盘，程序继续在后台运行；从托盘菜单“退出”才真正关掉。
 """
@@ -64,6 +64,7 @@ class MainWindow(QWidget):
     overlay_option_changed = Signal(bool)
     build_option_changed = Signal(bool)
     quit_requested = Signal()
+    uninstall_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -155,6 +156,10 @@ class MainWindow(QWidget):
         self._copy = QPushButton("复制")
         self._copy.setToolTip("只把文字版诊断信息复制到剪贴板")
         self._copy.clicked.connect(self._copy_diagnostics)
+        self._uninstall = QPushButton("卸载…")
+        self._uninstall.setToolTip("关掉程序，删掉程序文件和 Windows 记下的托盘图标、通知设置等记录；"
+                                   "不动游戏文件，也不删导出的诊断文件")
+        self._uninstall.clicked.connect(self.uninstall_requested.emit)
         to_tray = QPushButton("收到托盘")
         to_tray.clicked.connect(self.hide_to_tray)
         quit_button = QPushButton("退出")
@@ -162,6 +167,7 @@ class MainWindow(QWidget):
         buttons.addWidget(self._export)
         buttons.addWidget(self._copy)
         buttons.addStretch(1)
+        buttons.addWidget(self._uninstall)
         buttons.addWidget(to_tray)
         buttons.addWidget(quit_button)
         root.addLayout(buttons)

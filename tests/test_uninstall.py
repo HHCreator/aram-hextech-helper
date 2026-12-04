@@ -1,0 +1,97 @@
+"""卸载：脚本文件的格式、程序里启动脚本的方式。
+
+脚本本身在 Windows 上由 GitHub Actions 实际跑一遍（packaging/test_uninstall.ps1）。
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from aram_helper import uninstall
+
+ROOT = Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "src" / "aram_helper" / "assets" / "uninstall.ps1"
+BAT = ROOT / "packaging" / "uninstall.bat"
+README = ROOT / "packaging" / "README-dist.txt"
+SPEC = ROOT / "packaging" / "AramHexHelper.spec"
+
+
+def test_script_is_utf8_with_bom():
+    # Windows PowerShell 5.1 读没有 BOM 的脚本时按系统代码页解码，中文会变乱码
+    data = SCRIPT.read_bytes()
+    assert data.startswith(b"\xef\xbb\xbf")
+    data.decode("utf-8")
+    assert uninstall.script_bytes() == data
+
+
+def test_bat_is_ascii_and_calls_bundled_script():
+    text = BAT.read_bytes().decode("ascii")   # cmd 按系统代码页读 .bat，只能是 ASCII
+    assert r"_internal\aram_helper\assets\uninstall.ps1" in text
+    assert '-AppDir "%APPDIR%."' in text       # 结尾的 \" 会被当成转义的引号
+    assert 'cd /d "%TEMP%"' in text             # 先离开程序文件夹，不然删不掉
+
+
+def test_script_deletes_only_what_the_spec_ships():
+    spec = SPEC.read_text(encoding="utf-8")
+    shipped = set(re.findall(r'"([^"]+\.(?:bat|txt))", "(?:ascii|utf-8-sig)"', spec))
+    assert shipped == {"卸载.bat", "使用说明.txt"}
+    script = SCRIPT.read_text(encoding="utf-8-sig")
+    own = re.search(r"\$OwnFiles = @\(([^)]*)\)", script).group(1)
+    assert set(re.findall(r"'([^']+)'", own)) == shipped
+    assert "$ExeName" in own
+
+
+def test_script_never_targets_game_or_machine_wide_places():
+    script = SCRIPT.read_text(encoding="utf-8-sig")
+    lowered = script.lower()
+    for word in ("riot games", "league of legends", "hklm", "localmachine", "runas", "_mei"):
+        assert word not in lowered, word
+    # 注册表只动当前用户
+    assert "[Microsoft.Win32.Registry]::CurrentUser" in script
+
+
+def test_readme_mentions_uninstall_and_smartscreen():
+    text = README.read_bytes()
+    assert text.startswith(b"\xef\xbb\xbf")
+    body = text.decode("utf-8-sig")
+    assert "卸载.bat" in body and "仍要运行" in body
+
+
+def test_command_waits_for_app_and_skips_question(tmp_path):
+    cmd = uninstall.command(tmp_path / "u.ps1", Path(r"C:\Games\AramHexHelper"), 1234, "ps.exe")
+    assert cmd[0] == "ps.exe"
+    assert cmd[cmd.index("-File") + 1] == str(tmp_path / "u.ps1")
+    assert cmd[cmd.index("-AppDir") + 1] == r"C:\Games\AramHexHelper"
+    assert cmd[cmd.index("-WaitPid") + 1] == "1234"
+    assert "-Yes" in cmd and "-CleanupScript" in cmd
+    assert "-Silent" not in cmd   # 结果要弹窗告诉用户
+
+
+def test_launch_copies_script_to_temp_and_starts_outside_app_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(uninstall.tempfile, "gettempdir", lambda: str(tmp_path))
+    calls = []
+
+    class FakeProc:
+        pid = 0
+
+    def fake_popen(cmd, **kwargs):
+        calls.append((cmd, kwargs))
+        return FakeProc()
+
+    folder = tmp_path / "AramHexHelper"
+    uninstall.launch(folder, 42, popen=fake_popen)
+    (cmd, kwargs), = calls
+    script = tmp_path / "aram-helper-uninstall-42.ps1"
+    assert script.read_bytes() == SCRIPT.read_bytes()
+    assert cmd[cmd.index("-File") + 1] == str(script)
+    assert cmd[cmd.index("-AppDir") + 1] == str(folder)
+    assert kwargs["cwd"] == str(tmp_path)
+
+
+def test_app_folder_only_when_frozen(monkeypatch, tmp_path):
+    assert uninstall.app_folder() is None
+    exe = tmp_path / "AramHexHelper.exe"
+    monkeypatch.setattr(uninstall.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(uninstall.sys, "executable", str(exe))
+    assert uninstall.app_folder() == tmp_path.resolve()
