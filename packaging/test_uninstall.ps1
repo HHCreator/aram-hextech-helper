@@ -3,7 +3,9 @@
 
 把打包好的程序复制两份到带中文、空格和括号的路径里，造一些 Windows 会记下的痕迹（同时造一些别的程序的
 痕迹作对照），然后：
-  A. 启动程序，像用户一样双击“卸载.bat”：程序要被关掉，文件夹（连同外面以压缩包命名的那层）要被删掉；
+  0. 像用户一样双击 A 的“创建快捷方式.bat”：桌面和开始菜单里要出现指向 A 的“海克斯大乱斗助手”；
+  A. 启动程序，像用户一样双击“卸载.bat”：程序要被关掉，文件夹（连同外面以压缩包命名的那层）要被删掉，
+     上面建的快捷方式也要删掉；
   B. 文件夹里多放一个用户自己的文件，从“程序里卸载”的方式（-WaitPid）运行脚本：
      程序文件删掉，用户文件和文件夹留着。
 最后检查只有本程序的痕迹被清理，别的程序的都还在。
@@ -60,12 +62,14 @@ function ConvertTo-Rot13([string]$Text) {
 }
 
 # ---- 打包结果里该有的文件 ----
-foreach ($name in 'AramHexHelper.exe', '卸载.bat', '使用说明.txt', '_internal\aram_helper\assets\uninstall.ps1') {
+foreach ($name in 'AramHexHelper.exe', '创建快捷方式.bat', '卸载.bat', '使用说明.txt', '_internal\aram_helper\assets\uninstall.ps1') {
     Check (Test-Path -LiteralPath (Join-Path $appA $name)) "打包结果里有 $name"
 }
-$batBytes = [System.IO.File]::ReadAllBytes((Join-Path $appA '卸载.bat'))
-Check (-not ($batBytes | Where-Object { $_ -gt 127 })) '卸载.bat 只有 ASCII'
-Check ([System.Text.Encoding]::ASCII.GetString($batBytes).Contains("`r`n")) '卸载.bat 是 CRLF 换行'
+foreach ($bat in '创建快捷方式.bat', '卸载.bat') {
+    $batBytes = [System.IO.File]::ReadAllBytes((Join-Path $appA $bat))
+    Check (-not ($batBytes | Where-Object { $_ -gt 127 })) "$bat 只有 ASCII"
+    Check ([System.Text.Encoding]::ASCII.GetString($batBytes).Contains("`r`n")) "$bat 是 CRLF 换行"
+}
 $ps1A = Join-Path $appA '_internal\aram_helper\assets\uninstall.ps1'
 $ps1Bytes = [System.IO.File]::ReadAllBytes($ps1A)
 Check ($ps1Bytes[0] -eq 0xEF -and $ps1Bytes[1] -eq 0xBB -and $ps1Bytes[2] -eq 0xBF) 'uninstall.ps1 带 BOM'
@@ -136,6 +140,25 @@ New-Link $linkA $exeA
 New-Link $linkB $exeB
 New-Link $linkOther "$env:SystemRoot\System32\notepad.exe"
 
+# ---- 0：双击 A 的“创建快捷方式.bat”（-quiet：不弹窗、不接着打开程序） ----
+$ourDesktopLink = Join-Path $desktop '海克斯大乱斗助手.lnk'
+$ourStartLink = Join-Path $programs '海克斯大乱斗助手.lnk'
+foreach ($link in $ourDesktopLink, $ourStartLink) { Remove-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue }
+function Test-LinkTo([string]$Link, [string]$Exe) {
+    if (-not (Test-Path -LiteralPath $Link)) { return $false }
+    try { return (Get-LinkTarget $Link) -ieq $Exe } catch { return $false }
+}
+Start-Process -FilePath (Join-Path $appA '创建快捷方式.bat') -ArgumentList '--quiet' -WorkingDirectory $appA
+$deadline = (Get-Date).AddSeconds(90)
+while ((Get-Date) -lt $deadline -and -not ((Test-LinkTo $ourDesktopLink $exeA) -and (Test-LinkTo $ourStartLink $exeA))) {
+    Start-Sleep -Milliseconds 500
+}
+Check (Test-LinkTo $ourDesktopLink $exeA) '创建快捷方式.bat 在桌面建了指向 A 的快捷方式'
+Check (Test-LinkTo $ourStartLink $exeA) '创建快捷方式.bat 在开始菜单建了指向 A 的快捷方式'
+# 再建一次（已经有了）不出错；exe 自己会读回快捷方式检查指向，读不对时退出码不是 0
+$again = Start-Process -FilePath $exeA -ArgumentList '--create-shortcuts', '--quiet' -Wait -PassThru
+Check ($again.ExitCode -eq 0) "快捷方式已经有了时再建一次，退出码是 0（实际 $($again.ExitCode)）"
+
 # ---- A：程序在运行，双击“卸载.bat” ----
 $procA = Start-Process -FilePath $exeA -PassThru
 Start-Sleep -Seconds 8
@@ -181,6 +204,8 @@ Check (-not (Test-Path -LiteralPath (Split-Path -Parent $qtCache))) '删掉了�
 Check (-not (Test-Path -LiteralPath $linkA)) '删掉了指向已删除程序的快捷方式'
 Check (Test-Path -LiteralPath $linkB) '指向另一份还在的程序的快捷方式留着'
 Check (Test-Path -LiteralPath $linkOther) '别的程序的快捷方式还在'
+Check (-not (Test-Path -LiteralPath $ourDesktopLink)) '删掉了程序建的桌面快捷方式'
+Check (-not (Test-Path -LiteralPath $ourStartLink)) '删掉了程序建的开始菜单快捷方式'
 
 # ---- B：文件夹里有用户自己的文件，从程序里卸载（-WaitPid，程序不退出时脚本会把它关掉） ----
 $notes = Join-Path $appB '我的笔记.txt'
@@ -194,7 +219,7 @@ Copy-Item -LiteralPath (Join-Path $appB '_internal\aram_helper\assets\uninstall.
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tempScript -AppDir $appB -WaitPid $procB.Id -Yes -Silent -CleanupScript
 Check ($LASTEXITCODE -eq 0) "B 卸载退出码是 0（实际 $LASTEXITCODE）"
 if ($runningB) { Check $procB.HasExited '程序 B 被关掉了' }
-foreach ($name in 'AramHexHelper.exe', '_internal', '卸载.bat', '使用说明.txt') {
+foreach ($name in 'AramHexHelper.exe', '_internal', '创建快捷方式.bat', '卸载.bat', '使用说明.txt') {
     Check (-not (Test-Path -LiteralPath (Join-Path $appB $name))) "B 里的 $name 被删掉了"
 }
 Check (Test-Path -LiteralPath $notes) '用户自己的文件留着'
@@ -210,6 +235,7 @@ $HKCU.DeleteSubKeyTree("$notify\Test.KeepOther", $false)
 $HKCU.OpenSubKey($ua, $true).DeleteValue((ConvertTo-Rot13 $other), $false)
 $HKCU.OpenSubKey($run, $true).DeleteValue('KeepOtherTest', $false)
 Remove-Item -LiteralPath $linkOther -Force -ErrorAction SilentlyContinue
+foreach ($link in $ourDesktopLink, $ourStartLink) { Remove-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue }
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $linkWork -Recurse -Force -ErrorAction SilentlyContinue
 

@@ -602,3 +602,140 @@ def test_uninstall_launch_failure_keeps_running(helper, tmp_path):
     assert helper.uninstall() is False
     assert "卸载.bat" in messages[0]
     assert not quits
+
+
+# ---- 快捷方式 -------------------------------------------------------------
+
+
+@pytest.fixture
+def links(helper, tmp_path):
+    """让程序以为自己是 tmp_path 里的 exe，桌面和开始菜单也在 tmp_path 里。"""
+    from aram_helper.shortcuts import DESKTOP, START_MENU, Shortcuts
+
+    exe = tmp_path / "app" / "AramHexHelper.exe"
+    exe.parent.mkdir()
+    exe.write_bytes(b"MZ")
+    folders = {DESKTOP: tmp_path / "Desktop", START_MENU: tmp_path / "Programs"}
+    helper.shortcuts = Shortcuts(exe, folders, from_shortcut=False)
+    messages = []
+    helper.inform = lambda title, text: messages.append(text)
+    return folders, messages
+
+
+def test_source_run_hides_shortcut_options(helper):
+    helper.refresh_shortcuts()   # 从源码运行：没有 exe
+    assert helper.main.links_box.isHidden() and helper.main.hint.isHidden()
+
+
+def test_first_run_offers_a_desktop_shortcut_and_one_click_creates_it(helper, links):
+    from aram_helper.shortcuts import DESKTOP, LINK_NAME, OURS
+
+    folders, messages = links
+    helper.main.show()   # 打开主窗口时自己看一下有没有快捷方式
+    assert not helper.main.hint.isHidden()
+    assert "桌面" in helper.main.hint_text.text()
+    assert not helper.main.links_box.isHidden()
+    assert not helper.main.desktop_check.isChecked()
+
+    helper.main.hint_button.click()
+    assert (folders[DESKTOP] / LINK_NAME).exists() or os.path.lexists(folders[DESKTOP] / LINK_NAME)
+    assert helper.shortcuts.state(DESKTOP) == OURS
+    assert helper.main.desktop_check.isChecked()
+    assert not helper.main.start_menu_check.isChecked()
+    # 提示条变成“已创建”，按钮收起
+    assert "已在桌面创建" in helper.main.hint_text.text()
+    assert helper.main.hint_button.isHidden()
+    assert messages == []
+    helper.main._hide_done_hint()   # 过一会儿自己收起来
+    assert helper.main.hint.isHidden()
+    helper.main.hide()
+
+
+def test_no_offer_when_opened_from_a_shortcut(helper, links):
+    helper.shortcuts.from_shortcut = True
+    helper.refresh_shortcuts()
+    assert helper.main.hint.isHidden()
+    assert not helper.main.links_box.isHidden()
+
+
+def test_closing_the_hint_keeps_it_closed_this_time(helper, links):
+    helper.refresh_shortcuts()
+    assert not helper.main.hint.isHidden()
+    helper.main.close_hint()
+    helper.refresh_shortcuts()
+    assert helper.main.hint.isHidden()
+
+
+def test_checkboxes_create_and_remove(helper, links):
+    from aram_helper.shortcuts import DESKTOP, MISSING, OURS, START_MENU
+
+    folders, messages = links
+    helper.refresh_shortcuts()
+    helper.main.start_menu_check.click()
+    assert helper.shortcuts.state(START_MENU) == OURS
+    assert helper.main.start_menu_check.isChecked()
+    assert helper.main.hint.isHidden()           # 已经有办法打开了，不再提示
+    helper.main.start_menu_check.click()
+    assert helper.shortcuts.state(START_MENU) == MISSING
+    assert not helper.main.start_menu_check.isChecked()
+    assert not helper.main.hint.isHidden()       # 都删了，又提示
+    assert helper.shortcuts.state(DESKTOP) == MISSING
+    assert messages == []
+
+
+def test_link_to_old_version_offers_to_switch(helper, links, tmp_path):
+    from aram_helper.shortcuts import DESKTOP, OURS, Shortcuts
+
+    folders, _ = links
+    old = tmp_path / "old" / "AramHexHelper.exe"
+    old.parent.mkdir()
+    old.write_bytes(b"MZ")
+    Shortcuts(old, folders, from_shortcut=False).create(DESKTOP)
+    helper.refresh_shortcuts()
+    assert "另一个文件夹" in helper.main.hint_text.text()
+    assert helper.main.hint_button.text() == "改成这一个"
+    helper.main.hint_button.click()
+    assert helper.shortcuts.state(DESKTOP) == OURS
+
+
+def test_shortcut_failure_explains_and_keeps_running(helper, links):
+    from aram_helper.shortcuts import DESKTOP, START_MENU, Shortcuts
+
+    _, messages = links
+    helper.shortcuts = Shortcuts(helper.shortcuts.exe, {DESKTOP: None, START_MENU: None}, from_shortcut=False)
+    assert helper.set_shortcut(DESKTOP, True) is False
+    assert messages and "找不到桌面" in messages[0] and "发送到" in messages[0]
+    assert not helper.main.desktop_check.isChecked()
+
+
+def test_tray_menu_has_shortcut_options(qapp, tmp_path, monkeypatch):
+    from aram_helper.shortcuts import DESKTOP, OURS, START_MENU, Shortcuts
+    from aram_helper.ui import app as app_module
+
+    # offscreen 下没有系统托盘，假装有，把托盘菜单也建出来
+    monkeypatch.setattr(app_module.QSystemTrayIcon, "isSystemTrayAvailable", staticmethod(lambda: True))
+    h = app_module.HelperApp(qapp, start_worker=False)
+    try:
+        assert h.tray is not None
+        texts = [a.text() for a in h.tray.contextMenu().actions()]
+        assert "快捷方式" in texts and texts.index("快捷方式") < texts.index("卸载…")
+        h.refresh_shortcuts()   # 从源码运行：菜单里不显示
+        assert not h._links_menu_action.isVisible()
+
+        exe = tmp_path / "AramHexHelper.exe"
+        exe.write_bytes(b"MZ")
+        h.shortcuts = Shortcuts(exe, {DESKTOP: tmp_path / "Desktop", START_MENU: tmp_path / "Programs"},
+                                from_shortcut=False)
+        h.tray.contextMenu().aboutToShow.emit()   # 打开托盘菜单时看一下
+        assert h._links_menu_action.isVisible()
+        action = h._link_actions[DESKTOP]
+        assert not action.isChecked()
+        action.trigger()
+        assert h.shortcuts.state(DESKTOP) == OURS and action.isChecked()
+        assert h.main.desktop_check.isChecked()
+        action.trigger()
+        assert h.shortcuts.state(DESKTOP) != OURS and not action.isChecked()
+    finally:
+        h.tray.hide()
+        for w in (h.main, h.tier, h.overlay):
+            w.deleteLater()
