@@ -379,3 +379,44 @@ def test_worker_does_not_look_up_builds_outside_the_game(qapp):
     watcher = FakeWatcher(LOBBY, guide="不该用到")
     PollWorker(watcher, FakeAugments(), clock=lambda: 0.0).tick()
     assert watcher.guides_asked == []
+
+
+# ---- 导出诊断文件 ----------------------------------------------------------------
+
+
+def test_export_diagnostics_txt_without_capture(helper, tmp_path):
+    revealed = []
+    helper.main.reveal = revealed.append
+    helper.on_snapshot(IN_GAME)
+    path = helper.main.export_diagnostics(tmp_path)
+    assert path is not None and path.suffix == ".txt" and revealed == [path]
+    text = path.read_bytes().decode("utf-8-sig")
+    assert "游戏语言：英文（en_US）" in text and "运行记录" in text
+
+
+def test_export_diagnostics_zip_with_capture(helper, tmp_path):
+    import zipfile
+
+    from PIL import Image
+
+    from aram_helper.ui.diagnostics import CAPTURE_NAME, TEXT_NAME
+
+    helper.main.reveal = lambda path: None
+    helper.on_snapshot(IN_GAME)
+    helper.on_augments(AugmentSnapshot(note="", ocr_lines=("Quest",), capture=Image.new("RGB", (40, 10), "red")))
+    first = helper.main.export_diagnostics(tmp_path)
+    second = helper.main.export_diagnostics(tmp_path)   # 同一秒再点一次也不会覆盖
+    assert first.suffix == ".zip" and first != second and second.exists()
+    with zipfile.ZipFile(first) as zf:
+        assert set(zf.namelist()) == {TEXT_NAME, CAPTURE_NAME}
+        assert "识别到的文字" in zf.read(TEXT_NAME).decode("utf-8-sig")
+        assert Image.open(zf.open(CAPTURE_NAME)).size == (40, 10)
+
+
+def test_export_diagnostics_failure_does_not_crash(helper, tmp_path, monkeypatch):
+    from aram_helper.ui import main_window
+
+    warnings = []
+    monkeypatch.setattr(main_window.QMessageBox, "warning", lambda *a: warnings.append(a))
+    assert helper.main.export_diagnostics(tmp_path / "missing") is None
+    assert warnings

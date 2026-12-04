@@ -1,14 +1,16 @@
-"""主窗口：在任务栏里显示，看各环节的状态、开关小窗、复制诊断信息。
+"""主窗口：在任务栏里显示，看各环节的状态、开关小窗、导出或复制诊断信息。
 
 最小化或点关闭都会收进托盘，程序继续在后台运行；从托盘菜单“退出”才真正关掉。
 """
 
 from __future__ import annotations
 
+import logging
 import platform
 import time
+from pathlib import Path
 
-from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -16,6 +18,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
@@ -26,7 +29,10 @@ from aram_helper import __version__
 from aram_helper.data import name_locale_for
 from aram_helper.game.augment_watcher import LOCALE_LABEL, AugmentSnapshot
 from aram_helper.game.watcher import IN_GAME_PHASES, Snapshot
+from aram_helper.ui.diagnostics import default_folder, export_diagnostics, reveal_in_folder
 from aram_helper.ui.icon import app_icon
+
+logger = logging.getLogger(__name__)
 
 MAX_LOG_LINES = 500
 MAX_OCR_TEXT = 240
@@ -71,6 +77,8 @@ class MainWindow(QWidget):
         self._data_version = ""
         self._my_champion = ""
         self._last_ocr = ""
+        self._last_capture = None          # 最近一次海克斯截图（只在内存里）
+        self.reveal = reveal_in_folder     # 导出后打开所在文件夹；测试里换掉
 
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 14)
@@ -138,13 +146,18 @@ class MainWindow(QWidget):
         root.addWidget(log_box, 1)
 
         buttons = QHBoxLayout()
-        self._copy = QPushButton("复制诊断信息")
-        self._copy.setToolTip("把上面的状态和运行记录复制到剪贴板，出问题时可以直接粘贴发出去")
+        self._export = QPushButton("导出诊断文件")
+        self._export.setToolTip("把状态、运行记录和最近一次海克斯截图存成一个文件放到桌面，"
+                                "并打开所在文件夹，出问题时直接把文件发出去")
+        self._export.clicked.connect(self.export_diagnostics)
+        self._copy = QPushButton("复制")
+        self._copy.setToolTip("只把文字版诊断信息复制到剪贴板")
         self._copy.clicked.connect(self._copy_diagnostics)
         to_tray = QPushButton("收到托盘")
         to_tray.clicked.connect(self.hide_to_tray)
         quit_button = QPushButton("退出")
         quit_button.clicked.connect(self.quit_requested.emit)
+        buttons.addWidget(self._export)
         buttons.addWidget(self._copy)
         buttons.addStretch(1)
         buttons.addWidget(to_tray)
@@ -207,6 +220,8 @@ class MainWindow(QWidget):
             self._set("augments", aug.note, "warn")
         else:
             self._set("augments", "等待海克斯选择界面")
+        if aug.capture is not None:
+            self._last_capture = aug.capture
         if aug.ocr_lines:
             text = " | ".join(aug.ocr_lines)
             if len(text) > MAX_OCR_TEXT:
@@ -235,7 +250,37 @@ class MainWindow(QWidget):
     def _copy_diagnostics(self) -> None:
         QGuiApplication.clipboard().setText(self.diagnostics_text())
         self._copy.setText("已复制 ✓")
-        QTimer.singleShot(1500, lambda: self._copy.setText("复制诊断信息"))
+        QTimer.singleShot(1500, lambda: self._copy.setText("复制"))
+
+    @staticmethod
+    def export_folder() -> Path:
+        desktop = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)
+        try:
+            if desktop and Path(desktop).is_dir():
+                return Path(desktop)   # 桌面被 OneDrive 接管时也能找对
+        except OSError:
+            pass
+        return default_folder()
+
+    def export_diagnostics(self, folder: Path | None = None) -> Path | None:
+        """导出诊断文件（有截图时是 zip，否则是 txt），然后打开所在文件夹。"""
+        try:
+            text = self.diagnostics_text()
+            if self._last_capture is not None:
+                text += "\n（附件里的“海克斯截图.png”是最近一次拿去识别的画面）"
+            path = export_diagnostics(text, self._last_capture, folder or self.export_folder())
+        except Exception as exc:
+            logger.warning("导出诊断文件失败：%s", exc)
+            QMessageBox.warning(self, "导出失败", f"诊断文件没能保存：{exc}\n可以先用“复制”把文字版复制出来。")
+            return None
+        logger.info("诊断文件已保存：%s", path)
+        self._export.setText("已导出 ✓")
+        QTimer.singleShot(1500, lambda: self._export.setText("导出诊断文件"))
+        try:
+            self.reveal(path)
+        except Exception as exc:
+            logger.warning("打开文件夹失败：%s", exc)
+        return path
 
     # ---- 托盘 -----------------------------------------------------------
 
