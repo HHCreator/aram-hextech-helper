@@ -303,6 +303,56 @@ def test_overlay_adds_a_row_for_this_pick(helper, fake):
     assert not helper.overlay.grab().isNull()             # 画得出来
 
 
+def synergy_snapshot(client, chosen=()):
+    ids = [3048, 1095, 1322]
+    rects = (Rect(500, 420, 90, 22), Rect(900, 420, 90, 22), Rect(1300, 420, 90, 22))
+    overall = client.rate_augments(157, ids)
+    staged = client.rate_augments(157, ids, stage=2)
+    synergy = client.synergies(157, ids, owned_items=[123430, 3153, 3006], chosen=[1058], stage=2)
+    cards = tuple(CardView(r, rect, (), st, sy) for r, rect, st, sy in zip(overall, rects, staged, synergy))
+    return AugmentSnapshot(champion_id=157, game_rect=Rect(0, 0, 1920, 1080), stage=2, cards=cards, chosen=chosen)
+
+
+def test_overlay_shows_synergy_rows_under_the_ratings(helper, fake):
+    from aram_helper.ui.augment_overlay import label_height, label_rects, synergy_rows
+
+    snap = synergy_snapshot(fake.client())
+    bees, wind, thrill = snap.cards
+    assert [tag for tag, _ in synergy_rows(bees.synergy)] == ["已有", "装备", "海克斯"]
+    assert [tag for tag, _ in synergy_rows(wind.synergy)] == ["已有", "海克斯"]     # 风语者：和亚索的装备冲突
+    assert label_height(snap, bees, True) > label_height(snap, wind, True) > label_height(snap, bees, False)
+    rects = label_rects(snap, 1.0, True)
+    assert len({round(r.bottom()) for r in rects}) == 1                            # 底边对齐，往上长
+    helper.on_snapshot(IN_GAME)
+    helper.on_augments(snap)
+    tall = helper.overlay.geometry()
+    assert tall.bottom() < 420 and tall.height() < 160                            # 还在卡片标题上方，不会太高
+    assert not helper.overlay.grab().isNull()
+    # 关掉联动：标签变回只有评级
+    helper.set_show_synergy(False)
+    assert not helper.main._synergy_check.isChecked()
+    short = helper.overlay.geometry()
+    assert short.height() < tall.height() and short.bottom() == tall.bottom()
+    helper.set_show_synergy(True)
+    assert helper.overlay.geometry().height() == tall.height()
+
+
+def test_overlay_without_synergy_data_stays_compact(helper, fake):
+    from aram_helper.ui.augment_overlay import label_height
+
+    snap = synergy_snapshot(fake.client())
+    plain = AugmentSnapshot(champion_id=157, game_rect=snap.game_rect, stage=2,
+                            cards=tuple(CardView(c.rating, c.title_rect, (), c.stage_rating) for c in snap.cards))
+    assert label_height(plain, plain.cards[0], True) == label_height(plain)
+
+
+def test_main_window_shows_chosen_augments(helper, fake, guide):
+    helper.on_snapshot(in_game_with(guide))
+    helper.on_augments(synergy_snapshot(fake.client(), chosen=("秘术冲拳",)))
+    text = helper.main.diagnostics_text()
+    assert "这局已选：秘术冲拳（按鼠标位置推测）" in text
+
+
 # ---- 后台轮询的节奏 ---------------------------------------------------------
 
 

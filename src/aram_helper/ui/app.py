@@ -1,7 +1,7 @@
 """程序主入口。
 
 - 主窗口在任务栏里显示状态；最小化或关闭时收进托盘，程序继续在后台运行。
-- 选人时自动弹出英雄强度小窗，对局中在海克斯卡片上叠加评级。
+- 选人时自动弹出英雄强度小窗，对局中在海克斯卡片上叠加评级，评级下面是和装备、海克斯的联动（可以关掉）。
 - 小窗挡视线时可以最小化成一个小按钮，点一下展开；每次选人、每局开始时自动展开一次。
 - 后台线程每秒问一次客户端状态；对局中每 0.25 秒看一眼海克斯卡片的标题（只截一小条图对比，
   很便宜），标题变了才做文字识别。结果有变化才通知界面，主线程只负责刷新界面。
@@ -201,6 +201,7 @@ class HelperApp(QObject):
         self.show_tier = True
         self.show_overlay = True
         self.show_build = True
+        self.show_synergy = True
         self._dismissed_phase = ""   # 在哪个阶段点了 ×（这次选人 / 这局游戏里不再弹出）
         self._tier_placed = False
 
@@ -213,6 +214,7 @@ class HelperApp(QObject):
         self.main.tier_option_changed.connect(self.set_show_tier)
         self.main.overlay_option_changed.connect(self.set_show_overlay)
         self.main.build_option_changed.connect(self.set_show_build)
+        self.main.synergy_option_changed.connect(self.set_show_synergy)
         self.main.quit_requested.connect(self.quit)
         self.main.uninstall_requested.connect(self.uninstall)
         self.tier.quit_requested.connect(self.quit)
@@ -256,10 +258,12 @@ class HelperApp(QObject):
         self._tier_action = QAction("选人时显示英雄强度", menu)
         self._build_action = QAction("对局中显示出装和加点", menu)
         self._overlay_action = QAction("对局中显示海克斯评级", menu)
+        self._synergy_action = QAction("海克斯评级下显示联动", menu)
         for action, value, slot in (
             (self._tier_action, self.show_tier, self.set_show_tier),
             (self._build_action, self.show_build, self.set_show_build),
             (self._overlay_action, self.show_overlay, self.set_show_overlay),
+            (self._synergy_action, self.show_synergy, self.set_show_synergy),
         ):
             action.setCheckable(True)
             action.setChecked(value)
@@ -285,6 +289,7 @@ class HelperApp(QObject):
         menu.addAction(self._tier_action)
         menu.addAction(self._build_action)
         menu.addAction(self._overlay_action)
+        menu.addAction(self._synergy_action)
         menu.addSeparator()
         self._links_menu_action = menu.addMenu(links)
         menu.addAction(uninstall_action)
@@ -307,10 +312,10 @@ class HelperApp(QObject):
     # ---- 选项 -----------------------------------------------------------
 
     def _sync_options(self) -> None:
-        self.main.set_options(self.show_tier, self.show_overlay, self.show_build)
+        self.main.set_options(self.show_tier, self.show_overlay, self.show_build, self.show_synergy)
         if self.tray is not None:
             for action, value in ((self._tier_action, self.show_tier), (self._overlay_action, self.show_overlay),
-                                  (self._build_action, self.show_build)):
+                                  (self._build_action, self.show_build), (self._synergy_action, self.show_synergy)):
                 action.blockSignals(True)
                 action.setChecked(value)
                 action.blockSignals(False)
@@ -333,6 +338,12 @@ class HelperApp(QObject):
         self._sync_options()
         if not value:
             self.overlay.show_snapshot(None)
+
+    @Slot(bool)
+    def set_show_synergy(self, value: bool) -> None:
+        self.show_synergy = value
+        self._sync_options()
+        self.overlay.set_show_synergy(value)
 
     @Slot()
     def dismiss_tier(self) -> None:
