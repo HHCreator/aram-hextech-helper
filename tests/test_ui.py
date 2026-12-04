@@ -420,3 +420,94 @@ def test_export_diagnostics_failure_does_not_crash(helper, tmp_path, monkeypatch
     monkeypatch.setattr(main_window.QMessageBox, "warning", lambda *a: warnings.append(a))
     assert helper.main.export_diagnostics(tmp_path / "missing") is None
     assert warnings
+
+
+# ---- 小窗最小化：缩成小按钮，点一下展开 -------------------------------------------
+
+
+def _header_button(window, text):
+    return next(b for b in window.findChildren(QtWidgets.QPushButton, "headerButton") if b.text() == text)
+
+
+def test_minimize_button_shrinks_to_a_small_chip_and_one_click_restores(qapp, window, guide):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    window.show_snapshot(in_game_with(guide))
+    window.move(400, 100)
+    window.show()
+    qapp.processEvents()
+    full = window.geometry()
+
+    QTest.mouseClick(_header_button(window, "–"), Qt.MouseButton.LeftButton)
+    qapp.processEvents()
+    assert window.collapsed and window.isVisible()
+    assert not window._panel.isVisible() and window._chip.isVisible()
+    small = window.geometry()
+    assert small.width() < 100 and small.height() < 40
+    assert small.right() == full.right() and small.top() == full.top()   # 右上角不动
+
+    window.show_snapshot(CHAMP_SELECT)
+    window.show_snapshot(in_game_with(guide))                            # 内容变了也还是小按钮
+    qapp.processEvents()
+    assert window.geometry() == small
+
+    QTest.mouseClick(window._chip, Qt.MouseButton.LeftButton, pos=QPoint(10, 10))
+    qapp.processEvents()
+    assert not window.collapsed and window._panel.isVisible() and not window._chip.isVisible()
+    assert window.geometry() == full
+
+
+def test_dragging_the_chip_moves_it_without_expanding(qapp, window, guide):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    window.show_snapshot(in_game_with(guide))
+    window.move(400, 100)
+    window.show()
+    window.collapse()
+    qapp.processEvents()
+    start = window.pos()
+    chip = window._chip
+    QTest.mousePress(chip, Qt.MouseButton.LeftButton, pos=QPoint(5, 5))
+    QTest.mouseMove(chip, QPoint(5, 45))
+    QTest.mouseRelease(chip, Qt.MouseButton.LeftButton, pos=QPoint(5, 45))
+    qapp.processEvents()
+    assert window.collapsed
+    assert window.pos() == start + QPoint(0, 40)
+
+
+def test_expanded_window_stays_on_screen(qapp, window, guide):
+    window.show_snapshot(in_game_with(guide))
+    window.show()
+    window.collapse()
+    area = QtWidgets.QApplication.primaryScreen().availableGeometry()
+    window.move(area.left(), area.top() + 20)          # 小按钮被拖到了屏幕左边
+    window.expand()
+    assert window.x() >= area.left() and window.geometry().right() <= area.right()
+
+
+def test_minimized_window_stays_small_this_game_and_expands_next_time(helper, guide):
+    helper.on_snapshot(in_game_with(guide))
+    helper.tier.collapse()
+    helper.on_snapshot(in_game_with(guide))
+    assert helper.tier.isVisible() and helper.tier.collapsed   # 这一局一直是小按钮
+    helper.on_snapshot(LOBBY)
+    helper.on_snapshot(CHAMP_SELECT)                           # 下次选人自动展开
+    assert helper.tier.isVisible() and not helper.tier.collapsed
+    helper.tier.collapse()
+    helper.on_snapshot(in_game_with(guide))                    # 进游戏也展开，先看一眼出装
+    assert helper.tier.isVisible() and not helper.tier.collapsed
+
+
+def test_tray_show_small_window_brings_back_minimized_or_closed(helper, guide):
+    helper.on_snapshot(in_game_with(guide))
+    helper.tier.collapse()
+    helper.restore_small_window()
+    assert helper.tier.isVisible() and not helper.tier.collapsed
+    helper.tier.hide_requested.emit()                          # 点了 ×
+    assert not helper.tier.isVisible()
+    helper.restore_small_window()                              # 这局里也能马上找回来
+    assert helper.tier.isVisible()
+    helper.on_snapshot(in_game_with(guide))
+    assert helper.tier.isVisible()

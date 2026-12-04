@@ -4,7 +4,8 @@
 - 对局中：自己英雄的技能加点和出装。
 
 独立的小窗口，不嵌入、不改动客户端和游戏；可以拖动；点它不会抢走游戏的焦点。
-点 × 只收起这一次（这次选人或这局游戏），右键菜单可以打开主窗口或退出。
+点 – 缩成一个小按钮（挡视线时用），点一下小按钮就展开回原样；
+点 × 关掉这一次（这次选人或这局游戏），右键菜单可以打开主窗口或退出。
 """
 
 from __future__ import annotations
@@ -14,12 +15,13 @@ from collections import Counter
 
 from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QAction, QGuiApplication, QMouseEvent
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
 
 from aram_helper.data.models import ChampionBalance, OptionStat
 from aram_helper.game.champ_select import TierRow
 from aram_helper.game.guide import ChampionGuide
 from aram_helper.game.watcher import IN_GAME_PHASES, Snapshot
+from aram_helper.ui.icon import app_icon
 
 TIER_COLORS = {
     "S": "#ff8a3d",
@@ -192,9 +194,21 @@ QLabel {{ color: #e8ebf2; font-family: "Microsoft YaHei UI", "Microsoft YaHei", 
 #note {{ font-size: 11px; color: {DIM_COLOR}; }}
 #win {{ font-size: 12px; color: #c9cfdb; }}
 #line {{ background: rgba(255, 255, 255, 30); }}
-#close {{ color: {DIM_COLOR}; background: transparent; border: none; font-size: 14px; }}
-#close:hover {{ color: #ffffff; }}
+#headerButton {{
+    color: {DIM_COLOR}; background: transparent; border: none; border-radius: 4px;
+    font-size: 15px; font-weight: bold; padding: 0;
+}}
+#headerButton:hover {{ color: #ffffff; background: rgba(255, 255, 255, 30); }}
+#chip {{
+    background: rgba(16, 20, 30, 200);
+    border: 1px solid rgba(255, 255, 255, 50);
+    border-radius: 8px;
+}}
+#chip:hover {{ background: rgba(30, 36, 50, 235); border-color: rgba(255, 255, 255, 110); }}
+#chipText {{ font-size: 12px; color: #c9cfdb; }}
 """
+# 最小化后剩下的小按钮上写的字
+CHIP_TEXT = "展开"
 
 
 def _row_widget(row: TierRow) -> QWidget:
@@ -260,30 +274,41 @@ class TierWindow(QWidget):
         self.setWindowTitle("海克斯大乱斗助手")
         self.setStyleSheet(STYLE)
         self._drag_from: QPoint | None = None
+        self._press_at: QPoint | None = None
+        self._dragged = False
+        self._collapsed = False
 
         panel = QFrame(self)
         panel.setObjectName("panel")
         self._panel = panel
+        self._chip = self._make_chip()
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.addWidget(panel)
+        outer.addWidget(self._chip)
 
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(12, 8, 12, 10)
         layout.setSpacing(6)
 
         header = QHBoxLayout()
+        header.setSpacing(2)
         self._title = QLabel()
         self._title.setObjectName("title")
-        close = QPushButton("×")
-        close.setObjectName("close")
-        close.setFixedSize(20, 20)
-        close.setCursor(Qt.CursorShape.PointingHandCursor)
-        close.setToolTip("收起小窗（下次选人、下局游戏还会出现）")
-        close.clicked.connect(self.hide_requested.emit)
         header.addWidget(self._title)
         header.addStretch(1)
-        header.addWidget(close)
+        for text, tip, slot in (
+            ("–", "最小化：缩成一个小按钮，点一下就展开", self.collapse),
+            ("×", "关掉小窗（下次选人、下局游戏还会出现；托盘菜单“显示小窗”可以马上找回）",
+             self.hide_requested.emit),
+        ):
+            button = QPushButton(text)
+            button.setObjectName("headerButton")
+            button.setFixedSize(22, 22)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setToolTip(tip)
+            button.clicked.connect(slot)
+            header.addWidget(button)
         layout.addLayout(header)
 
         self._status = QLabel()
@@ -319,6 +344,26 @@ class TierWindow(QWidget):
         self.setFixedWidth(WIDTH)
         self._shown: Snapshot | None = None
         self.show_snapshot(Snapshot(False, "", "正在启动…"))
+
+    def _make_chip(self) -> QFrame:
+        """最小化后剩下的小按钮：图标加“展开”两个字。点一下展开，按住可以拖动。"""
+        chip = QFrame(self)
+        chip.setObjectName("chip")
+        chip.setAttribute(Qt.WidgetAttribute.WA_Hover)   # 鼠标移上去变亮
+        chip.setCursor(Qt.CursorShape.PointingHandCursor)
+        chip.setToolTip("点一下展开小窗（按住可以拖动，右键有更多选项）")
+        row = QHBoxLayout(chip)
+        row.setContentsMargins(7, 4, 9, 4)
+        row.setSpacing(5)
+        icon = QLabel()
+        icon.setPixmap(app_icon().pixmap(16, 16))
+        icon.setFixedSize(16, 16)
+        text = QLabel(CHIP_TEXT)
+        text.setObjectName("chipText")
+        row.addWidget(icon)
+        row.addWidget(text)
+        chip.hide()
+        return chip
 
     # ---- 显示 -----------------------------------------------------------
 
@@ -380,8 +425,46 @@ class TierWindow(QWidget):
         guide = snap.guide
         self._set_detail(guide.name if guide else "", champ_select_rows(guide) if guide else [])
 
+    # ---- 最小化 ---------------------------------------------------------
+
+    @property
+    def collapsed(self) -> bool:
+        """是不是缩成了小按钮。"""
+        return self._collapsed
+
+    def collapse(self) -> None:
+        self.set_collapsed(True)
+
+    def expand(self) -> None:
+        self.set_collapsed(False)
+
+    def set_collapsed(self, collapsed: bool) -> None:
+        """缩成小按钮或展开。右上角保持不动，小按钮就在原来 – 和 × 那个位置附近。"""
+        if collapsed == self._collapsed:
+            return
+        right, top = self.x() + self.width(), self.y()
+        self._collapsed = collapsed
+        self._panel.setVisible(not collapsed)
+        self._chip.setVisible(collapsed)
+        self.setFixedWidth(self._chip.sizeHint().width() if collapsed else WIDTH)
+        self._fit()
+        self.move(self._on_screen(QPoint(right - self.width(), top)))
+
+    def _on_screen(self, pos: QPoint) -> QPoint:
+        """小按钮被拖到屏幕边上时，展开的小窗不能跑到屏幕外面去。"""
+        screen = QGuiApplication.screenAt(pos + QPoint(self.width() - 1, 0)) or QGuiApplication.primaryScreen()
+        if screen is None:
+            return pos
+        area = screen.availableGeometry()
+        x = max(area.left(), min(pos.x(), area.right() + 1 - self.width()))
+        y = max(area.top(), min(pos.y(), area.bottom() + 1 - self.height()))
+        return QPoint(x, y)
+
     def _fit(self) -> None:
         """按内容定高度。会换行的文字要按窗口的实际宽度来算，adjustSize 算不准。"""
+        if self._collapsed:
+            self.resize(self._chip.sizeHint())
+            return
         # 各层布局会缓存算过的高度，窗口没显示时 Qt 不会自动让它们作废，这里手动作废
         self._rows_host.updateGeometry()
         self._panel.updateGeometry()
@@ -405,26 +488,35 @@ class TierWindow(QWidget):
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_from = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            self._press_at = event.globalPosition().toPoint()
+            self._drag_from = self._press_at - self.frameGeometry().topLeft()
+            self._dragged = False
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if self._drag_from is not None and event.buttons() & Qt.MouseButton.LeftButton:
-            self.move(event.globalPosition().toPoint() - self._drag_from)
+            pos = event.globalPosition().toPoint()
+            # 手抖动一两个像素不算拖动，免得点小按钮展开时变成了拖动
+            if self._dragged or (pos - self._press_at).manhattanLength() >= QApplication.startDragDistance():
+                self._dragged = True
+                self.move(pos - self._drag_from)
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        clicked = event.button() == Qt.MouseButton.LeftButton and self._drag_from is not None and not self._dragged
         self._drag_from = None
+        if clicked and self._collapsed:
+            self.expand()
         super().mouseReleaseEvent(event)
 
     def contextMenuEvent(self, event) -> None:
         menu = QMenu(self)
-        for text, signal in (
-            ("打开主窗口", self.open_main_requested),
-            ("收起小窗", self.hide_requested),
-            ("退出", self.quit_requested),
-        ):
+        items = [("展开小窗", self.expand) if self._collapsed else ("最小化", self.collapse),
+                 ("打开主窗口", self.open_main_requested.emit),
+                 ("关掉小窗", self.hide_requested.emit),
+                 ("退出", self.quit_requested.emit)]
+        for text, slot in items:
             action = QAction(text, menu)
-            action.triggered.connect(signal.emit)
+            action.triggered.connect(slot)
             menu.addAction(action)
         menu.exec(event.globalPos())

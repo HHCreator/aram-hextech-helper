@@ -2,6 +2,7 @@
 
 - 主窗口在任务栏里显示状态；最小化或关闭时收进托盘，程序继续在后台运行。
 - 选人时自动弹出英雄强度小窗，对局中在海克斯卡片上叠加评级。
+- 小窗挡视线时可以最小化成一个小按钮，点一下展开；每次选人、每局开始时自动展开一次。
 - 后台线程每秒问一次客户端状态；对局中每 0.25 秒看一眼海克斯卡片的标题（只截一小条图对比，
   很便宜），标题变了才做文字识别。结果有变化才通知界面，主线程只负责刷新界面。
 - 程序以低优先级、效率模式运行，游戏要用 CPU 时先让游戏用。
@@ -233,6 +234,9 @@ class HelperApp(QObject):
         menu = QMenu()
         open_action = QAction("打开主窗口", menu)
         open_action.triggered.connect(self.main.show_normal)
+        small_action = QAction("显示小窗", menu)
+        small_action.setToolTip("把最小化或关掉的小窗重新显示出来")
+        small_action.triggered.connect(self.restore_small_window)
         self._tier_action = QAction("选人时显示英雄强度", menu)
         self._build_action = QAction("对局中显示出装和加点", menu)
         self._overlay_action = QAction("对局中显示海克斯评级", menu)
@@ -247,6 +251,7 @@ class HelperApp(QObject):
         quit_action = QAction("退出", menu)
         quit_action.triggered.connect(self.quit)
         menu.addAction(open_action)
+        menu.addAction(small_action)
         menu.addSeparator()
         menu.addAction(self._tier_action)
         menu.addAction(self._build_action)
@@ -303,12 +308,21 @@ class HelperApp(QObject):
         self._dismissed_phase = self._phase
         self.tier.hide()
 
+    @Slot()
+    def restore_small_window(self) -> None:
+        """托盘菜单“显示小窗”：最小化了就展开，这次点过 × 的也重新显示。"""
+        self._dismissed_phase = ""
+        self.tier.expand()
+        self._update_small_window()
+
     # ---- 轮询结果 -------------------------------------------------------
 
     @Slot(object)
     def on_snapshot(self, snap: Snapshot) -> None:
         if snap.phase != self._phase:
-            self._dismissed_phase = ""   # 换了阶段（下次选人、下一局），点过 × 的小窗再出现
+            # 换了阶段（下次选人、下一局）：点过 × 的小窗再出现，最小化的展开（新一局先看一眼出装）
+            self._dismissed_phase = ""
+            self.tier.expand()
         self._phase = snap.phase
         self._snap = snap
         self.tier.show_snapshot(snap)
