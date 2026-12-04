@@ -444,3 +444,14 @@ def test_new_game_starts_from_the_first_stage(env):
     assert show(watcher, state, engine, grabber, other_cards(), (200, 180, 90)).stage == 2
     watcher.reset()                                                 # 这局结束了
     assert show(watcher, state, engine, grabber, three_cards(), (90, 80, 120)).stage == 1
+
+
+def test_snapshot_keeps_capture_for_diagnostics(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    engine.lines = [title("Some random text", 0.3)]
+    snap = watcher.poll(champion_hint=157, locale="en_US")
+    assert snap.capture is not None and snap.capture.size == (BAND.width, BAND.height)
+    engine.lines = [title("弹跳蜜蜂", 0.3), title("风语者的祝福", 0.5)]
+    snap = build().poll(champion_hint=157)
+    assert snap.visible and snap.capture is not None

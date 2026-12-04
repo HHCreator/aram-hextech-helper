@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
 import numpy as np
@@ -107,6 +107,8 @@ class AugmentSnapshot:
     champion_name: str = ""
     ocr_lines: tuple[str, ...] = ()   # 这次截图里认出的所有文字，给主窗口显示、排查问题用
     stage: int = 0                    # 这局第几次选海克斯（1~4），不知道时为 0
+    # 最近一次拿去识别的截图（游戏画面中间放海克斯标题的一条），只放内存里，导出诊断信息时用
+    capture: Image.Image | None = field(default=None, compare=False, repr=False)
 
     @property
     def visible(self) -> bool:
@@ -317,7 +319,7 @@ class AugmentWatcher:
         if is_black_frame(image):
             self._forget_cards(now)
             self._idle = AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
-                                         note="截到的画面是黑的，请把游戏设成无边框模式")
+                                         note="截到的画面是黑的，请把游戏设成无边框模式", capture=image)
             return self._idle
         scale = ocr_scale(window.rect.height)
         ocr_image = image
@@ -333,7 +335,7 @@ class AugmentWatcher:
                 return self._last
             self._forget_cards(now)
             self._idle = AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
-                                         ocr_lines=ocr_text)
+                                         ocr_lines=ocr_text, capture=image)
             return self._idle
 
         ids = [c.match.augment.id for c in cards]
@@ -351,7 +353,7 @@ class AugmentWatcher:
             others = tuple(a.name for a in card.match.candidates if a.id != card.match.augment.id)
             views.append(CardView(rating, rect, others, stage_rating))
         snap = AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
-                               cards=tuple(views), ocr_lines=ocr_text, stage=stage)
+                               cards=tuple(views), ocr_lines=ocr_text, stage=stage, capture=image)
         if self._last is not None and snap.cards == self._last.cards:
             snap = self._last  # 内容没变就沿用原来的对象，界面不用重画
         self._expected = max(self._expected, len(cards))

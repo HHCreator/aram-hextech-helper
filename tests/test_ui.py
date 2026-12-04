@@ -379,3 +379,76 @@ def test_worker_does_not_look_up_builds_outside_the_game(qapp):
     watcher = FakeWatcher(LOBBY, guide="不该用到")
     PollWorker(watcher, FakeAugments(), clock=lambda: 0.0).tick()
     assert watcher.guides_asked == []
+
+
+# ---- 导出诊断文件 ----------------------------------------------------------------
+
+
+@pytest.fixture
+def save_dialog(helper, monkeypatch):
+    """替换“另存为”窗口：记下默认路径，返回 answer[0]（空字符串表示点了取消）。"""
+    from aram_helper.ui import main_window
+
+    calls, answer = [], [""]
+
+    def fake(parent, title, default, file_filter):
+        calls.append((default, file_filter))
+        return answer[0], file_filter
+
+    monkeypatch.setattr(main_window.QFileDialog, "getSaveFileName", fake)
+    return calls, answer
+
+
+def test_export_asks_where_to_save_txt(helper, tmp_path, save_dialog):
+    calls, answer = save_dialog
+    revealed = []
+    helper.main.reveal = revealed.append
+    helper.on_snapshot(IN_GAME)
+    answer[0] = str(tmp_path / "给朋友")          # 用户删掉了扩展名
+    path = helper.main.export_diagnostics()
+    assert path == tmp_path / "给朋友.txt" and revealed == [path]
+    assert calls[0][0].endswith(".txt") and "txt" in calls[0][1]
+    text = path.read_bytes().decode("utf-8-sig")
+    assert "游戏语言：英文（en_US）" in text and "运行记录" in text
+    # 下次打开默认在刚才选的文件夹
+    answer[0] = ""
+    assert helper.main.export_diagnostics() is None   # 点了取消：什么都不写
+    assert calls[1][0].startswith(str(tmp_path))
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["给朋友.txt"]
+
+
+def test_export_zip_with_capture(helper, tmp_path, save_dialog):
+    import zipfile
+
+    from PIL import Image
+
+    from aram_helper.ui.diagnostics import CAPTURE_NAME, TEXT_NAME
+
+    calls, answer = save_dialog
+    helper.main.reveal = lambda path: None
+    helper.on_snapshot(IN_GAME)
+    helper.on_augments(AugmentSnapshot(note="", ocr_lines=("Quest",), capture=Image.new("RGB", (40, 10), "red")))
+    answer[0] = str(tmp_path / "诊断.zip")
+    path = helper.main.export_diagnostics()
+    assert path == tmp_path / "诊断.zip" and calls[0][0].endswith(".zip")
+    with zipfile.ZipFile(path) as zf:
+        assert set(zf.namelist()) == {TEXT_NAME, CAPTURE_NAME}
+        assert "识别到的文字" in zf.read(TEXT_NAME).decode("utf-8-sig")
+        assert Image.open(zf.open(CAPTURE_NAME)).size == (40, 10)
+
+
+def test_export_diagnostics_failure_does_not_crash(helper, tmp_path, monkeypatch):
+    from aram_helper.ui import main_window
+
+    warnings = []
+    monkeypatch.setattr(main_window.QMessageBox, "warning", lambda *a: warnings.append(a))
+    assert helper.main.export_diagnostics(tmp_path / "missing" / "x.txt") is None
+    assert warnings
+
+
+def test_export_without_dialog_never_overwrites(tmp_path):
+    from aram_helper.ui.diagnostics import export_diagnostics
+
+    first = export_diagnostics("a", folder=tmp_path, now=0)
+    second = export_diagnostics("b", folder=tmp_path, now=0)
+    assert first != second and first.read_bytes() != second.read_bytes()
