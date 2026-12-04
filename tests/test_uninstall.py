@@ -49,6 +49,8 @@ def test_script_never_targets_game_or_machine_wide_places():
         assert word not in lowered, word
     # 注册表只动当前用户
     assert "[Microsoft.Win32.Registry]::CurrentUser" in script
+    # WScript.Shell 读不了系统代码页以外的字符（英文系统上的中文快捷方式），用 Shell.Application
+    assert "-ComObject WScript.Shell" not in script
 
 
 def test_readme_mentions_uninstall_and_smartscreen():

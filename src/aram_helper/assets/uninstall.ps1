@@ -330,9 +330,12 @@ try {
         ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
 } catch { }
 
-# 指向已删除程序的快捷方式（桌面、开始菜单、启动文件夹）
+# 指向本程序的快捷方式（桌面、开始菜单、启动文件夹）：指向刚删掉的这一份，或者指向的程序已经不在了，才删。
+# 用 Shell.Application 读快捷方式的目标：WScript.Shell 处理不了系统代码页以外的字符
+# （比如英文系统上的中文路径），读出来会是 ? 或者直接报错。
+$AppPrefix = $AppDir.TrimEnd('\') + '\'
 try {
-    $shell = New-Object -ComObject WScript.Shell
+    $shellApp = New-Object -ComObject Shell.Application
     $places = @(
         @{ Path = [Environment]::GetFolderPath('Desktop'); Recurse = $false },
         @{ Path = [Environment]::GetFolderPath('Programs'); Recurse = $true }   # 含“启动”文件夹
@@ -341,10 +344,20 @@ try {
         if (-not $place.Path -or -not (Test-Path -LiteralPath $place.Path)) { continue }
         $recurse = [bool]$place.Recurse
         $links = @(Get-ChildItem -LiteralPath $place.Path -Filter '*.lnk' -File -Recurse:$recurse -ErrorAction SilentlyContinue)
-        foreach ($link in $links) {
-            $target = $null
-            try { $target = $shell.CreateShortcut($link.FullName).TargetPath } catch { }
-            if ((Test-OurExe $target) -and -not (Test-Path -LiteralPath $target)) {
+        foreach ($group in ($links | Group-Object DirectoryName)) {
+            $folder = $null
+            try { $folder = $shellApp.NameSpace($group.Name) } catch { }
+            if (-not $folder) { continue }
+            foreach ($link in $group.Group) {
+                $target = $null
+                try {
+                    $item = $folder.ParseName($link.Name)
+                    if ($item -and $item.IsLink) { $target = [string]$item.GetLink.Path }
+                } catch { }
+                # 读不出目标、或者目标里有读坏的字符（?）时不动它
+                if (-not (Test-OurExe $target) -or $target.Contains('?')) { continue }
+                $ours = $target.StartsWith($AppPrefix, [System.StringComparison]::OrdinalIgnoreCase)
+                if (-not $ours -and (Test-Path -LiteralPath $target)) { continue }   # 指向另一份还在的程序
                 try {
                     Remove-Item -LiteralPath $link.FullName -Force -ErrorAction Stop
                     $Cleaned.Add('快捷方式')

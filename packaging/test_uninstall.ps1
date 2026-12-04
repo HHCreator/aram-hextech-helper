@@ -11,6 +11,12 @@
 param([Parameter(Mandatory = $true)][string]$Dist)
 
 $ErrorActionPreference = 'Stop'
+trap {
+    Write-Host "测试脚本本身出错：$($_.Exception.Message)"
+    Write-Host $_.InvocationInfo.PositionMessage
+    Write-Host $_.ScriptStackTrace
+    exit 1
+}
 $Dist = (Resolve-Path -LiteralPath $Dist).Path
 $tempBase = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
 $root = Join-Path $tempBase '卸载 测试 (中文)'
@@ -98,12 +104,30 @@ foreach ($name in '海克斯大乱斗助手', 'AramHexHelper') { Set-Value "Soft
 $qtCache = Join-Path $env:LOCALAPPDATA '海克斯大乱斗助手\cache'
 New-Item -ItemType Directory -Force -Path $qtCache | Out-Null
 
-$shell = New-Object -ComObject WScript.Shell
 $desktop = [Environment]::GetFolderPath('Desktop')
 New-Item -ItemType Directory -Force -Path $desktop | Out-Null
 $programs = [Environment]::GetFolderPath('Programs')
+$shellApp = New-Object -ComObject Shell.Application
+$wsh = New-Object -ComObject WScript.Shell
+$linkWork = Join-Path $tempBase 'link-work'
+New-Item -ItemType Directory -Force -Path $linkWork | Out-Null
+$script:linkCount = 0
+function Get-LinkTarget([string]$Path) {
+    $shellApp.NameSpace((Split-Path -Parent $Path)).ParseName((Split-Path -Leaf $Path)).GetLink.Path
+}
+# WScript.Shell 处理不了系统代码页以外的字符（英文系统上的中文路径），只用它在纯英文路径里建一个空壳，
+# 再用 Shell.Application 改成中文目标，最后挪到中文名字下面。
 function New-Link([string]$Path, [string]$Target) {
-    $l = $shell.CreateShortcut($Path); $l.TargetPath = $Target; $l.Save()
+    $script:linkCount++
+    $name = "link$($script:linkCount).lnk"
+    $tmp = Join-Path $linkWork $name
+    $l = $wsh.CreateShortcut($tmp); $l.TargetPath = "$env:SystemRoot\System32\notepad.exe"; $l.Save()
+    $link = $shellApp.NameSpace($linkWork).ParseName($name).GetLink
+    $link.Path = $Target
+    $link.Save()
+    Move-Item -LiteralPath $tmp -Destination $Path -Force
+    $check = Get-LinkTarget $Path
+    if ($check -ne $Target) { throw "快捷方式的目标没写对：$check" }
 }
 $linkA = Join-Path $desktop '海克斯大乱斗助手 测试A.lnk'
 $linkB = Join-Path $programs '海克斯大乱斗助手 测试B.lnk'
@@ -187,6 +211,7 @@ $HKCU.OpenSubKey($ua, $true).DeleteValue((ConvertTo-Rot13 $other), $false)
 $HKCU.OpenSubKey($run, $true).DeleteValue('KeepOtherTest', $false)
 Remove-Item -LiteralPath $linkOther -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item -LiteralPath $linkWork -Recurse -Force -ErrorAction SilentlyContinue
 
 if ($failures.Count -gt 0) {
     Write-Host "`n卸载测试失败 $($failures.Count) 项："
