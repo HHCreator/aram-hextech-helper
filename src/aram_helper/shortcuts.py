@@ -213,13 +213,15 @@ def command_line(argv: list[str], shortcuts: Shortcuts | None = None) -> int:
     """AramHexHelper.exe --create-shortcuts [--quiet]：在桌面和开始菜单创建快捷方式，
     然后问要不要现在打开助手。--quiet 不弹窗（自动测试用）。退出码：0 成功；1 有地方没建好；2 不是打包后的程序。"""
     quiet = QUIET_FLAG in argv
-    from PySide6.QtWidgets import QApplication, QMessageBox
+    if not quiet:
+        # 弹窗才要界面库；--quiet 只用 QtCore（建快捷方式、找桌面位置都不需要窗口）
+        from PySide6.QtWidgets import QApplication, QMessageBox
 
-    from aram_helper.ui.icon import app_icon
+        from aram_helper.ui.icon import app_icon
 
-    app = QApplication.instance() or QApplication(sys.argv[:1])
-    app.setApplicationName(APP_NAME)
-    app.setWindowIcon(app_icon())
+        app = QApplication.instance() or QApplication(sys.argv[:1])
+        app.setApplicationName(APP_NAME)
+        app.setWindowIcon(app_icon())
     shortcuts = shortcuts or Shortcuts.for_this_app()
 
     if not shortcuts.available:
