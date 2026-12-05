@@ -83,9 +83,15 @@ Check ($LASTEXITCODE -eq 2) "不是本程序的文件夹时退出码是 2（实�
 Check (Test-Path -LiteralPath (Join-Path $stranger 'keep.txt')) '不是本程序的文件夹里的文件没被删'
 
 # ---- 造痕迹：本程序的（应该被清理）和别的程序的（应该留着） ----
+# 程序名称缓存（MuiCache）是 Windows 自己维护的：新机器上第一次用 ShellExecute 启动程序时会初始化它，
+# 也可能清掉指向不存在文件的记录。2026-12-05 打 v0.3.1 标签时，“别的程序的名称缓存还在”偶尔失败，多半就是这个原因
+# （同一个提交在 PR 上是通过的，卸载脚本只删带 AramHexHelper.exe 的记录）。
+# 所以先启动一次程序让 Windows 把缓存初始化好，别的程序那条用一个真实存在的 exe。
+Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList '/c', 'exit' -WindowStyle Hidden -Wait
+$otherMui = "$env:SystemRoot\System32\notepad.exe"
 $mui = 'Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache'
 Set-Value $mui "$exeA.FriendlyAppName" '海克斯大乱斗助手'
-Set-Value $mui "$other.FriendlyAppName" 'Other'
+Set-Value $mui "$otherMui.FriendlyAppName" 'Other'
 $store = 'Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store'
 Set-Value $store $exeA ([byte[]](1, 2, 3)) 'Binary'
 Set-Value $store $other ([byte[]](1, 2, 3)) 'Binary'
@@ -186,7 +192,7 @@ Check (Test-Path -LiteralPath $root) '再外面一层不是本程序的文件夹
 Check (Test-Path -LiteralPath $exeB) '另一份程序 B 没被动'
 
 Check (-not (Test-Value $mui "$exeA.FriendlyAppName")) '清理了程序名称缓存'
-Check (Test-Value $mui "$other.FriendlyAppName") '别的程序的名称缓存还在'
+Check (Test-Value $mui "$otherMui.FriendlyAppName") '别的程序的名称缓存还在'
 Check (-not (Test-Value $store $exeA)) '清理了兼容性记录'
 Check (Test-Value $store $other) '别的程序的兼容性记录还在'
 Check (-not (Test-Key "$tray\9990001")) '清理了托盘图标设置'
@@ -228,7 +234,7 @@ Check (-not (Test-Value $run 'AramHexHelperTestB')) 'B 的开机启动项删掉�
 Check (-not (Test-Path -LiteralPath $linkB)) 'B 的快捷方式删掉了'
 
 # ---- 收拾测试留下的对照项 ----
-$HKCU.OpenSubKey($mui, $true).DeleteValue("$other.FriendlyAppName", $false)
+$HKCU.OpenSubKey($mui, $true).DeleteValue("$otherMui.FriendlyAppName", $false)
 $HKCU.OpenSubKey($store, $true).DeleteValue($other, $false)
 $HKCU.DeleteSubKeyTree("$tray\9990002", $false)
 $HKCU.DeleteSubKeyTree("$notify\Test.KeepOther", $false)
