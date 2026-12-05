@@ -1,8 +1,8 @@
 """Riot 官方的游戏内只读接口（Live Client Data API，https://127.0.0.1:2999）。
 
 只在对局中可用，用来确认自己用的是哪个英雄（比如在对局中途才打开本程序），
-以及海克斯选择界面出现时自己的等级（判断这是第几次选海克斯）。
-只发 GET，只取英雄名和等级，不保存玩家名字。这个接口由游戏进程提供，所以只在需要时问一次，不轮询。
+海克斯选择界面出现时自己的等级（判断这是第几次选海克斯）和身上的装备（看海克斯和装备的联动）。
+只发 GET，只取英雄名、等级和装备 id，不保存玩家名字。这个接口由游戏进程提供，所以只在需要时问，不一直轮询。
 """
 
 from __future__ import annotations
@@ -38,8 +38,8 @@ class LiveClient:
         except ValueError:
             return None
 
-    def active_champion_key(self) -> str | None:
-        """返回自己英雄的英文 id（例如 Yasuo），拿不到返回 None。"""
+    def _me(self) -> Mapping[str, Any] | None:
+        """玩家列表里自己的那一项。"""
         me = self._get("/liveclientdata/activeplayername")
         players = self._get("/liveclientdata/playerlist")
         if not isinstance(me, str) or not isinstance(players, list):
@@ -49,9 +49,28 @@ class LiveClient:
                 continue
             names = {p.get("riotId"), p.get("summonerName"), p.get("riotIdGameName")}
             if me in names or me.split("#")[0] in names:
-                raw = str(p.get("rawChampionName") or "")
-                return raw[len(_RAW_PREFIX):] if raw.startswith(_RAW_PREFIX) else (raw or None)
+                return p
         return None
+
+    def active_champion_key(self) -> str | None:
+        """返回自己英雄的英文 id（例如 Yasuo），拿不到返回 None。"""
+        p = self._me()
+        if p is None:
+            return None
+        raw = str(p.get("rawChampionName") or "")
+        return raw[len(_RAW_PREFIX):] if raw.startswith(_RAW_PREFIX) else (raw or None)
+
+    def active_items(self) -> tuple[int, ...] | None:
+        """自己身上现在的装备 id（按格子顺序，饰品也在里面），拿不到返回 None。"""
+        p = self._me()
+        if p is None or not isinstance(p.get("items"), list):
+            return None
+        ids = []
+        for item in p["items"]:
+            item_id = item.get("itemID") if isinstance(item, Mapping) else None
+            if isinstance(item_id, int) and not isinstance(item_id, bool) and item_id > 0:
+                ids.append(item_id)
+        return tuple(ids)
 
     def active_level(self) -> int | None:
         """自己英雄现在的等级，拿不到返回 None。"""

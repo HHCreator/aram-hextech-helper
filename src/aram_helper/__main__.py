@@ -8,9 +8,11 @@
     python -m aram_helper tiers [--high] [--top 20]
     python -m aram_helper champ 亚索 [--stage 1] [--top 10]
     python -m aram_helper rate 亚索 泰坦的坚决 大力 属性叠属性 [--stage 2]
+    python -m aram_helper rate 亚索 弹跳蜜蜂 大力 --items 毁坏仪式,狂战士胫甲 --chosen 秘术冲拳 --stage 2
+                                           # 同时列出每张卡和这些装备、已选海克斯的联动
 
 英雄可以填中文名、称号、英文 slug 或数字 id；海克斯名称允许有错字，
-会像 OCR 结果一样做模糊匹配。
+会像 OCR 结果一样做模糊匹配。装备填中文名或数字 id，用逗号隔开。
 """
 
 from __future__ import annotations
@@ -64,11 +66,9 @@ def cmd_champ(client: AramKitClient, args: argparse.Namespace) -> None:
         print(f"{s.rank:>4}  {s.tier:<2} {_pct(s.win_rate)}  [{rarity}] {name}{flag}")
 
 
-def cmd_rate(client: AramKitClient, args: argparse.Namespace) -> None:
-    champ = _find_champion(client, args.champion)
-    index = AugmentIndex(client.augments().values())
+def _match_augments(index: AugmentIndex, texts: list[str]) -> list[int]:
     ids = []
-    for text in args.augments:
+    for text in texts:
         match = index.match(text)
         if match is None:
             print(f"认不出海克斯：{text}")
@@ -76,11 +76,51 @@ def cmd_rate(client: AramKitClient, args: argparse.Namespace) -> None:
         if match.score < 1:
             print(f"「{text}」按「{match.augment.name}」处理（相似度 {match.score:.2f}）")
         ids.append(match.augment.id)
-    for r in client.rate_augments(champ.id, ids, stage=args.stage):
+    return ids
+
+
+def _match_items(client: AramKitClient, text: str) -> list[int]:
+    items = client.items()
+    by_name = {info.name: item_id for item_id, info in items.items()}
+    ids = []
+    for part in (t.strip() for t in text.replace("，", ",").split(",")):
+        if not part:
+            continue
+        if part.isdigit():
+            ids.append(int(part))
+        elif part in by_name:
+            ids.append(by_name[part])
+        else:
+            print(f"认不出装备：{part}")
+    return ids
+
+
+def _synergy_line(tag: str, synergies) -> str:
+    text = "、".join(f"{s.name} {s.value * 100:+.1f}%{'（英雄数据）' if s.scope == 'champion' else ''}" for s in synergies)
+    return f"      {tag}：{text}"
+
+
+def cmd_rate(client: AramKitClient, args: argparse.Namespace) -> None:
+    champ = _find_champion(client, args.champion)
+    index = AugmentIndex(client.augments().values())
+    ids = _match_augments(index, args.augments)
+    show_synergy = args.items is not None or args.chosen is not None
+    items = _match_items(client, args.items) if args.items else []
+    chosen = _match_augments(index, args.chosen.replace("，", ",").split(",")) if args.chosen else []
+    synergies = client.synergies(champ.id, ids, owned_items=items, chosen=chosen, stage=args.stage) if show_synergy else []
+    for i, r in enumerate(client.rate_augments(champ.id, ids, stage=args.stage)):
         delta = r.win_rate_delta
         extra = f"  比平均 {delta * 100:+.1f}%" if delta is not None else ""
         source = {"champion": "", "global": "  （该英雄无数据，用通用数据）", "none": "  （无数据）"}[r.source]
         print(f"{r.tier or '?':<2} {_pct(r.win_rate)}  [{r.augment.rarity_label}] {r.augment.name}{extra}{source}")
+        if not synergies:
+            continue
+        card = synergies[i]
+        if card.empty:
+            print("      （没有明显的联动）")
+        for tag, entries in (("已有", card.active), ("可配装备", card.items), ("可配海克斯", card.augments)):
+            if entries:
+                print(_synergy_line(tag, entries))
 
 
 def cmd_lcu(args: argparse.Namespace) -> int:
@@ -168,6 +208,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("champion")
     p.add_argument("augments", nargs="+")
     p.add_argument("--stage", type=int, choices=[1, 2, 3, 4])
+    p.add_argument("--items", help="身上的装备（中文名或 id，逗号隔开），列出联动")
+    p.add_argument("--chosen", help="这局已选的海克斯（逗号隔开），列出联动")
 
     args = parser.parse_args(argv)
     if args.cmd in (None, "gui"):

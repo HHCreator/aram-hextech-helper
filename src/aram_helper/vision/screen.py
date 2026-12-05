@@ -68,6 +68,26 @@ def find_game_window() -> GameWindow | None:
     return GameWindow(Rect(origin.x, origin.y, width, height), user32.GetForegroundWindow() == hwnd)
 
 
+def cursor_position() -> tuple[int, int] | None:
+    """鼠标现在在屏幕上的位置（物理像素），拿不到返回 None。
+
+    只是问一下系统鼠标在哪（和截图工具显示坐标一样），不挂钩子、不拦截点击。
+    用来推测海克斯选择界面关掉前，鼠标停在哪张卡上（多半就是选了那张）。
+    """
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    point = wintypes.POINT()
+    try:
+        if not ctypes.windll.user32.GetPhysicalCursorPos(ctypes.byref(point)):
+            return None
+    except (AttributeError, OSError):
+        return None
+    return point.x, point.y
+
+
 class ScreenGrabber(Protocol):
     def grab(self, rect: Rect) -> Image.Image: ...
 

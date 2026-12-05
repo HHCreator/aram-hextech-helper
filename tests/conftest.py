@@ -3,7 +3,10 @@
 这些片段于 2026-12-02 取自 data.aramkit.cn（16.23 版本），已裁剪字段。
 augments_en-US / augments_zh-TW 只保留了名称。2026-12-03 补充：几个英雄的大乱斗调整（champions 的
 balance）、亚索的召唤师技能/技能加点/出装（detail157）、全英雄分阶段数据（augmentRankings 的 stages）、
-用到的装备和召唤师技能名称。
+用到的装备和召唤师技能名称。2026-12-04 补充（data.aramkit.com，16.23）：三个海克斯的详情 augmentDetails
+（装备搭配只留了一部分，海克斯组合是完整的前 10 个）、亚索的海克斯组合和常出装备（detail157 的
+augmentCombinations / items）、这些组合里出现的海克斯的全英雄数据（augmentRankings，样本数是凑的整数）、
+装备名称和哪些是鞋子。
 """
 
 from __future__ import annotations
@@ -43,6 +46,9 @@ class FakeAramKit:
             f"/{res}/en-US/resources/augments.json": load("augments_en-US"),
             f"/{res}/zh-TW/resources/augments.json": load("augments_zh-TW"),
         }
+        # 海克斯详情（装备搭配、海克斯组合）：弹跳蜜蜂、风语者的祝福、罪恶快感；别的海克斯没有这个文件（404）
+        for augment_id, detail in load("augmentDetails").items():
+            self.routes[f"/{data}/stats/all/augment-details/{augment_id}.json"] = detail
         self.requests: list[str] = []
         self.hits: list[tuple[str, str]] = []   # (主机, 路径)
         self.offline = False

@@ -6,6 +6,8 @@
     {dataPath}/stats/{all|high}/champion-rankings.json  -> 英雄 tier
     {dataPath}/stats/{all|high}/champion-details/{id}.json -> 该英雄的海克斯、召唤师技能、加点、出装数据
     {dataPath}/stats/{all|high}/augment-rankings.json   -> 全英雄通用海克斯数据（全阶段和分阶段）
+    {dataPath}/stats/{all|high}/augment-details/{id}.json -> 某个海克斯和各装备、各海克斯一起时的胜率（算联动用，
+                                                           有的海克斯没有这个文件）
     {resourcePath}/{locale}/resources/champions.json    -> 英雄名称、大乱斗平衡调整
     {resourcePath}/{locale}/resources/augments.json     -> 海克斯名称和品质
     {resourcePath}/{locale}/resources/items.json        -> 装备名称
@@ -23,7 +25,8 @@ data.aramkit.com（2026-12-04 从两个网站的页面配置里查到，两边�
 - 两个都出错时直接报错（写明每个地址错在哪），歇够了再自动重试，程序其余部分照常运行。
 
 dataPath / resourcePath 里带内容哈希，同一路径的内容不会变，所以程序运行期间
-下载过一次就留在内存里；只有 versions.json 每小时检查一次。
+下载过一次就留在内存里（没有的文件也记住，不再反复请求）；只有 versions.json 每小时检查一次。
+不同的文件可以同时下载：后台在下载海克斯联动数据时，悬浮层要用的、已经在内存里的数据不用等它。
 不往硬盘写任何文件：程序关掉，数据就没了，下次启动重新下载。
 """
 
@@ -48,6 +51,7 @@ from aram_helper.data.models import (
     AugmentRating,
     AugmentStat,
     BalanceModifier,
+    CardSynergy,
     ChampionAugments,
     ChampionBalance,
     ChampionBuild,
@@ -56,8 +60,10 @@ from aram_helper.data.models import (
     CoreBuild,
     DataStatus,
     DataVersion,
+    ItemInfo,
     OptionStat,
 )
+from aram_helper.data.synergy import card_synergy
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +87,14 @@ USER_AGENT = f"AramHextechHelper/{__version__} (+read-only stats viewer)"
 
 class AramKitError(RuntimeError):
     pass
+
+
+class AramKitMissing(AramKitError):
+    """数据地址都正常，只是 ARAMKit 没有这个文件（HTTP 404），比如某个海克斯没有联动数据。"""
+
+
+# 内存里记下“这个文件没有”
+_MISSING = object()
 
 
 class _OriginFailed(Exception):
@@ -168,6 +182,7 @@ class AramKitClient:
         self._clock = clock
         self._lock = threading.RLock()
         self._memory: dict[str, Any] = {}
+        self._loading: dict[str, threading.Lock] = {}   # 正在下载的文件各一把锁：同一个文件只下载一次
         self._version: DataVersion | None = None
         self._version_checked_at = 0.0
         # 数据地址的情况。单独一把锁：取数据时 self._lock 会被占着等网络，界面线程看状态不能跟着等
@@ -253,7 +268,7 @@ class AramKitClient:
     def _all_failed(self, path: str, failures: dict[str, _OriginFailed]) -> AramKitError:
         if failures and all(f.missing for f in failures.values()):
             # 地址都好好的，只是没有这个文件（比如某个英雄没有数据）：不算网络问题
-            return AramKitError(f"ARAMKit 没有这份数据（HTTP 404）：{path}")
+            return AramKitMissing(f"ARAMKit 没有这份数据（HTTP 404）：{path}")
         with self._state_lock:
             self._preferred = None   # 下次重新一起试，谁先好用谁
 
@@ -305,12 +320,53 @@ class AramKitClient:
             return data
         raise self._all_failed(path, failures)
 
+    def _cached(self, path: str) -> Any:
+        data = self._memory[path]
+        if data is _MISSING:
+            raise AramKitMissing(f"ARAMKit 没有这份数据（HTTP 404）：{path}")
+        return data
+
     def _immutable(self, path: str) -> Any:
-        """内容哈希路径下的文件：每个只下载一次，之后从内存取。"""
+        """内容哈希路径下的文件：每个只下载一次，之后从内存取。
+
+        只有同一个文件的请求会互相等；下载一个文件时，别的文件照常下载、内存里的照常取。
+        """
         with self._lock:
-            if path not in self._memory:
-                self._memory[path] = self._get_json(path)
-            return self._memory[path]
+            if path in self._memory:
+                return self._cached(path)
+            file_lock = self._loading.setdefault(path, threading.Lock())
+        with file_lock:
+            with self._lock:
+                if path in self._memory:   # 等锁的时候别的线程已经下载好了
+                    return self._cached(path)
+            try:
+                data = self._get_json(path)
+            except AramKitMissing:
+                data = _MISSING
+            with self._lock:
+                self._memory[path] = data
+                self._loading.pop(path, None)
+                return self._cached(path)
+
+    def _preload(self, paths: Iterable[str]) -> None:
+        """几个文件同时下载（出错的先不管，真正用到时再报）。"""
+        with self._lock:
+            todo = list(dict.fromkeys(p for p in paths if p not in self._memory))
+        if len(todo) < 2:
+            return
+
+        def load(path: str) -> None:
+            try:
+                self._immutable(path)
+            except Exception:
+                pass
+
+        # daemon 线程：程序退出时不用等它们下载完
+        threads = [threading.Thread(target=load, args=(p,), name="aramkit-load", daemon=True) for p in todo]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
 
     # ---- 状态和诊断（只看内存，不发请求，哪个线程都能调用） --------------
 
@@ -423,6 +479,14 @@ class AramKitClient:
     def item_names(self) -> dict[int, str]:
         raw = self._resource("items")
         return {int(key): row.get("name", key) for key, row in raw.items() if isinstance(row, dict)}
+
+    def items(self) -> dict[int, ItemInfo]:
+        raw = self._resource("items")
+        return {
+            int(key): ItemInfo(int(key), str(row.get("name", key)), "Boots" in (row.get("categories") or ()))
+            for key, row in raw.items()
+            if isinstance(row, dict)
+        }
 
     def summoner_spell_names(self) -> dict[int, str]:
         raw = self._resource("summoner-spells")
@@ -555,6 +619,63 @@ class AramKitClient:
                 later=tuple(option(row, ids_of([row.get("item")]), item_names) for row in later[:3]),
             )
         return ChampionBuild(int(champion_id), champion_win_rate, summoners, skills, core)
+
+    def augment_detail(self, augment_id: int, dataset: str = "all") -> dict[str, Any] | None:
+        """某个海克斯的详情（和各装备、各海克斯一起时的胜率）。ARAMKit 没有这个海克斯的详情时返回 None。"""
+        try:
+            detail = self._stats(dataset, f"augment-details/{int(augment_id)}.json")
+        except AramKitMissing:
+            return None
+        return detail if isinstance(detail, dict) else None
+
+    def synergies(
+        self,
+        champion_id: int,
+        augment_ids: Iterable[int],
+        *,
+        owned_items: Iterable[int] = (),
+        chosen: Iterable[int] = (),
+        stage: int | None = None,
+        dataset: str = "all",
+    ) -> list[CardSynergy]:
+        """海克斯选择界面上每张卡的联动，顺序与传入顺序一致（算法见 data/synergy.py）。
+
+        owned_items：身上现在的装备 id；chosen：这局已经选了的海克斯 id；stage：这是第几次选择。
+        """
+        ids = [int(a) for a in augment_ids]
+        picked = [int(a) for a in chosen]
+        v = self.version()
+        base = f"{v.data_path}/stats/{normalize_dataset(dataset)}"
+        self._preload([f"{base}/augment-details/{a}.json" for a in dict.fromkeys(ids + picked)]
+                      + [f"{base}/champion-details/{int(champion_id)}.json"])
+        items, augments = self.items(), self.augments()
+        global_rates = self.global_augment_stats(dataset)
+        try:
+            champion_detail = self._stats(dataset, f"champion-details/{int(champion_id)}.json")
+            per_champion = self.champion_augments(champion_id, dataset)
+            champion_rates = {a: s.win_rate for a, s in per_champion.stats.items() if not s.low_sample}
+            champion_win_rate = per_champion.champion_win_rate
+        except AramKitMissing:
+            champion_detail, champion_rates, champion_win_rate = None, {}, None
+        chosen_details = {a: self.augment_detail(a, dataset) for a in picked}
+        owned = tuple(owned_items)
+        return [
+            card_synergy(
+                augment_id,
+                detail=self.augment_detail(augment_id, dataset),
+                chosen_details=chosen_details,
+                global_rates=global_rates,
+                items=items,
+                augments=augments,
+                champion_detail=champion_detail,
+                champion_rates=champion_rates,
+                champion_win_rate=champion_win_rate,
+                owned_items=owned,
+                chosen=picked,
+                stage=stage,
+            )
+            for augment_id in ids
+        ]
 
     def global_augment_stats(self, dataset: str = "all", stage: int | None = None) -> dict[int, dict[str, Any]]:
         """全英雄通用的海克斯数据；stage 为 1~4 时取那一阶段的。"""

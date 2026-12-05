@@ -78,6 +78,7 @@ class MainWindow(QWidget):
     tier_option_changed = Signal(bool)
     overlay_option_changed = Signal(bool)
     build_option_changed = Signal(bool)
+    synergy_option_changed = Signal(bool)
     quit_requested = Signal()
     uninstall_requested = Signal()
     shortcut_toggled = Signal(str, bool)   # (DESKTOP / START_MENU, 要不要)
@@ -151,6 +152,7 @@ class MainWindow(QWidget):
             ("locale", "游戏语言"),
             ("champion", "我的英雄"),
             ("augments", "海克斯识别"),
+            ("chosen", "这局已选"),
             ("ocr", "识别到的文字"),
             ("data", "数据"),
         ):
@@ -168,10 +170,13 @@ class MainWindow(QWidget):
         self._tier_check = QCheckBox("选人时显示英雄强度、平衡调整、召唤师技能和加点")
         self._build_check = QCheckBox("对局中显示出装和加点小窗")
         self._overlay_check = QCheckBox("对局中在海克斯卡片上显示评级（游戏需要无边框模式）")
+        self._synergy_check = QCheckBox("评级下面显示和装备、海克斯的联动（已有的 / 可以去配的）")
+        self._synergy_check.setToolTip("身上的装备从游戏的只读接口取；这局选了哪张海克斯按选择界面关掉前鼠标停在哪张卡上推测")
         for box, signal in (
             (self._tier_check, self.tier_option_changed),
             (self._build_check, self.build_option_changed),
             (self._overlay_check, self.overlay_option_changed),
+            (self._synergy_check, self.synergy_option_changed),
         ):
             box.setChecked(True)
             box.toggled.connect(signal.emit)
@@ -228,9 +233,10 @@ class MainWindow(QWidget):
 
     # ---- 选项 -----------------------------------------------------------
 
-    def set_options(self, show_tier: bool, show_overlay: bool, show_build: bool = True) -> None:
+    def set_options(self, show_tier: bool, show_overlay: bool, show_build: bool = True,
+                    show_synergy: bool = True) -> None:
         for box, value in ((self._tier_check, show_tier), (self._overlay_check, show_overlay),
-                           (self._build_check, show_build)):
+                           (self._build_check, show_build), (self._synergy_check, show_synergy)):
             box.blockSignals(True)
             box.setChecked(value)
             box.blockSignals(False)
@@ -332,7 +338,11 @@ class MainWindow(QWidget):
     def show_augments(self, aug: AugmentSnapshot | None) -> None:
         if self._phase not in IN_GAME_PHASES or aug is None:
             self._set("augments", "进入对局后自动识别")
+            self._set("chosen", "-")
             return
+        if aug.visible:
+            # 按选择界面关掉前鼠标停在哪张卡上推测的，可能不准
+            self._set("chosen", "、".join(aug.chosen) + "（按鼠标位置推测）" if aug.chosen else "-")
         if aug.champion_name:
             self._set("champion", aug.champion_name)
         if aug.visible:
@@ -367,7 +377,7 @@ class MainWindow(QWidget):
             ratio = screen.devicePixelRatio()
             lines.append(f"屏幕：{round(size.width() * ratio)}x{round(size.height() * ratio)}，缩放 {ratio * 100:.0f}%")
         names = {"client": "客户端", "phase": "阶段", "locale": "游戏语言", "champion": "我的英雄",
-                 "augments": "海克斯识别", "ocr": "识别到的文字", "data": "数据"}
+                 "augments": "海克斯识别", "chosen": "这局已选", "ocr": "识别到的文字", "data": "数据"}
         lines += [f"{label}：{self._fields[key].text()}" for key, label in names.items()]
         try:
             report = self.data_report()

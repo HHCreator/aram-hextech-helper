@@ -40,3 +40,22 @@ def test_champion_id_from_key(fake):
     assert champion_id_from_key("yasuo", champions) == 157
     assert champion_id_from_key("NoSuchChampion", champions) == 0
     assert champion_id_from_key(None, champions) == 0
+
+
+def test_active_items():
+    me = {**PLAYERS[1], "items": [
+        {"itemID": 123430, "displayName": "Rite of Ruin", "slot": 0},
+        {"itemID": 3006, "displayName": "Berserker's Greaves", "slot": 1},
+        {"itemID": 0},                  # 空格子
+        {"displayName": "没有 id"},
+        "坏数据",
+    ]}
+    players = [{**PLAYERS[0], "items": [{"itemID": 3031}]}, me]
+    c = client({"/liveclientdata/activeplayername": "我自己#456", "/liveclientdata/playerlist": players})
+    assert c.active_items() == (123430, 3006)
+
+
+def test_active_items_unavailable():
+    assert client({}).active_items() is None
+    c = client({"/liveclientdata/activeplayername": "我自己#456", "/liveclientdata/playerlist": PLAYERS})
+    assert c.active_items() is None   # 玩家列表里没有装备这一项

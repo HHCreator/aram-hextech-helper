@@ -13,12 +13,22 @@
 ARAMKit 把它们叫“阶段 1~4”，同一个海克斯在不同阶段拿，胜率可能不一样，所以每张卡同时给出
 全阶段和当前阶段的数据。当前是第几次选择：数这局出现过几次选择界面（同一次里刷新卡片不算），
 再用选择界面出现时的等级封顶（程序在对局中途才打开时，按等级推算）。
+
+每张卡还附上和装备、海克斯的联动（算法见 data/synergy.py），分成“已有”和“可以去配”：
+- 身上的装备：从游戏的只读接口（Live Client API）取，选择界面开着时最多每 ITEMS_REFRESH_S 秒问一次；
+- 这局已选的海克斯：游戏不告诉我们选了哪张，所以按选择界面关掉前鼠标停在哪张卡上推测
+  （点了卡界面就关了，鼠标多半还在那张卡上）。界面关掉后又出现同样的卡（比如按 Tab 挡住了一下）就不算选了；
+  下一次选择界面出现时才记下来。程序在对局中途才打开时，前面几次选了什么不知道。
+- 联动数据要下载每张卡的海克斯详情（一个一两百 KB），放在后台线程里做，先显示评级，联动随后补上。
 """
 
 from __future__ import annotations
 
+import dataclasses
 import logging
+import threading
 import time
+from concurrent.futures import Executor, Future
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -26,7 +36,7 @@ import numpy as np
 from PIL import Image, ImageStat
 
 from aram_helper.data import AramKitClient, AramKitError, AugmentIndex, name_locale_for
-from aram_helper.data.models import AugmentRating
+from aram_helper.data.models import AugmentRating, CardSynergy
 from aram_helper.game.live_client import LiveClient, champion_id_from_key
 from aram_helper.vision.augment_detector import (
     TITLE_BAND,
@@ -42,7 +52,14 @@ from aram_helper.vision.augment_detector import (
 )
 from aram_helper.vision.ocr import OcrLine
 from aram_helper.vision.ocr import OcrEngine, OcrUnavailable, create_engine
-from aram_helper.vision.screen import GameWindow, Rect, ScreenGrabber, find_game_window, make_grabber
+from aram_helper.vision.screen import (
+    GameWindow,
+    Rect,
+    ScreenGrabber,
+    cursor_position,
+    find_game_window,
+    make_grabber,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +92,30 @@ OCR_READABLE_LOCALES = ("zh-CN", "zh-TW", "en-US")
 LOCALE_LABEL = {"zh-CN": "简体中文", "zh-TW": "繁体中文", "en-US": "英文", "ja-JP": "日文", "ko-KR": "韩文", "pt-BR": "葡萄牙文"}
 # 截图里最亮的像素都不超过这个值，就认为截到的是黑屏（独占全屏时常见）
 BLACK_FRAME_MAX = 16
+# 选择界面开着时，身上的装备最多隔这么久问一次游戏（死了可以买东西）
+ITEMS_REFRESH_S = 2.0
+# 海克斯卡片在游戏画面里上下大概占多少（比例）：鼠标在这个范围里、左右在某张卡上，就算停在那张卡上
+CARD_TOP, CARD_BOTTOM = 0.12, 0.88
+# 一张卡左右最多占游戏画面宽度的多少（从卡片中间算起，三张卡时大约是 0.1）
+CARD_HALF_WIDTH = 0.1
+
+
+class DaemonExecutor:
+    """每个任务开一个后台线程。用 daemon 线程：程序退出时不用等正在下载的联动数据。"""
+
+    def submit(self, fn, *args, **kwargs) -> Future:
+        future: Future = Future()
+
+        def run() -> None:
+            if not future.set_running_or_notify_cancel():
+                return
+            try:
+                future.set_result(fn(*args, **kwargs))
+            except BaseException as exc:
+                future.set_exception(exc)
+
+        threading.Thread(target=run, name="synergy", daemon=True).start()
+        return future
 
 
 def earned_stages(level: int) -> int:
@@ -97,6 +138,24 @@ def title_box(line: OcrLine, width: int, height: int) -> tuple[int, int, int, in
 def _same_column(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> bool:
     """两块标题区域左右有重叠，就是同一张卡的位置。"""
     return a[0] < b[2] and b[0] < a[2]
+
+
+def card_at(point: tuple[int, int] | None, game: Rect | None, cards: tuple["CardView", ...] | list["CardView"]) -> int | None:
+    """鼠标停在哪张卡上（返回海克斯 id），不在任何一张卡上返回 None。坐标都是屏幕物理像素。"""
+    if point is None or game is None or not cards:
+        return None
+    x, y = point
+    if not (game.left <= x < game.left + game.width):
+        return None
+    if not (game.top + game.height * CARD_TOP <= y <= game.top + game.height * CARD_BOTTOM):
+        return None
+    centers = sorted((c.title_rect.left + c.title_rect.width / 2, c.rating.augment.id) for c in cards)
+    # 一张卡左右最多算多宽：相邻两张卡中间为界；有一张没认出来时，也不把它的位置算给旁边那张
+    half = game.width * CARD_HALF_WIDTH
+    if len(centers) > 1:
+        half = min(half, min(b[0] - a[0] for a, b in zip(centers, centers[1:])) / 2)
+    cx, augment_id = min(centers, key=lambda c: abs(c[0] - x))
+    return augment_id if abs(cx - x) <= half else None
 
 
 def thumbnail(image: Image.Image, box: tuple[int, int, int, int]) -> np.ndarray:
@@ -127,6 +186,7 @@ class CardView:
     title_rect: Rect                            # 卡片标题在屏幕上的位置（物理像素）
     alternatives: tuple[str, ...] = ()          # 只差标点、分不清时的其他候选名称
     stage_rating: AugmentRating | None = None   # 当前阶段的数据
+    synergy: CardSynergy | None = None          # 和装备、海克斯的联动（还没算好或算不了时为 None）
 
 
 @dataclass(frozen=True)
@@ -139,6 +199,8 @@ class AugmentSnapshot:
     ocr_lines: tuple[str, ...] = ()   # 这次截图里认出的所有文字，给主窗口显示、排查问题用
     stage: int = 0                    # 这局第几次选海克斯（1~4），不知道时为 0
     missing: tuple[Rect, ...] = ()    # 推算出有卡、但没认出来的位置（标题大概在屏幕上的位置）
+    chosen: tuple[str, ...] = ()      # 这局之前几次选了的海克斯（按鼠标位置推测）
+    synergy_pending: bool = False     # 联动还在后台计算，算好后会再发一次
     # 最近一次拿去识别的截图（游戏画面中间放海克斯标题的一条），只放内存里，导出诊断信息时用
     capture: Image.Image | None = field(default=None, compare=False, repr=False)
 
@@ -157,6 +219,8 @@ class AugmentWatcher:
         make_engine: Callable[[], OcrEngine] = create_engine,
         make_live_client: Callable[[], LiveClient] = LiveClient,
         clock: Callable[[], float] = time.monotonic,
+        cursor: Callable[[], tuple[int, int] | None] = cursor_position,
+        synergy_executor: Executor | None = None,
     ) -> None:
         self._aramkit = aramkit
         self._find_window = find_window
@@ -164,6 +228,7 @@ class AugmentWatcher:
         self._make_engine = make_engine
         self._make_live_client = make_live_client
         self._clock = clock
+        self._cursor = cursor
         self._grabber: ScreenGrabber | None = None
         self._engine: OcrEngine | None = None
         self._engine_error = ""
@@ -189,6 +254,16 @@ class AugmentWatcher:
         self._prev_screen_ids: frozenset[int] = frozenset()
         self._prev_screen_end = float("-inf")
         self._seen_screen = False                        # 这局是否已经见过选择界面
+        # 联动：身上的装备、这局已选的海克斯、后台计算
+        self._owned: tuple[int, ...] = ()
+        self._owned_at = float("-inf")
+        self._chosen: list[int] = []                     # 这局已选的海克斯（推测）
+        self._hover: int | None = None                   # 鼠标现在停在哪张卡上
+        self._pending_pick: int | None = None            # 选择界面关掉时鼠标停在哪张卡上
+        self._executor = synergy_executor or DaemonExecutor()
+        self._syn_key: tuple | None = None
+        self._syn_future: Future | None = None
+        self._syn_error = ""
 
     # ---- 准备 -----------------------------------------------------------
 
@@ -259,18 +334,25 @@ class AugmentWatcher:
             return None
 
     def _stage_for(self, ids: frozenset[int], now: float) -> int:
-        """这次认出的卡属于这局第几次选择。"""
+        """这次认出的卡属于这局第几次选择。上一次选完了的话，顺便记下上一次选了哪张。"""
+        previous_stage = self._screen_stage
         if self._screen_ids:
             if ids & self._screen_ids or len(ids) < 2:
                 self._screen_ids |= ids          # 同一次选择，只是刷新了其中一张
                 return self._screen_stage
             self._picks_done += 1                # 整组都换了：上一次已经选完，接着是下一次
+            picked, picked_from = self._hover, self._screen_ids
         elif self._prev_screen_ids:
             if ids & self._prev_screen_ids and now - self._prev_screen_end < RESUME_S:
                 self._screen_ids = self._prev_screen_ids | ids   # 刚才被挡住了，还是那一次
                 self._prev_screen_ids = frozenset()
+                self._pending_pick = None
                 return self._screen_stage
             self._picks_done += 1
+            picked, picked_from = self._pending_pick, self._prev_screen_ids
+        else:
+            picked, picked_from = None, frozenset()
+        self._pending_pick = None
         self._prev_screen_ids = frozenset()
         self._screen_ids = ids
         stage = self._picks_done + 1
@@ -284,8 +366,84 @@ class AugmentWatcher:
         self._seen_screen = True
         self._screen_stage = max(1, min(MAX_STAGE, stage))
         self._picks_done = self._screen_stage - 1
+        if self._screen_stage > previous_stage and picked in picked_from and picked not in self._chosen:
+            self._chosen.append(picked)
+            logger.info("上一次选的海克斯（按鼠标位置推测）：%s", self._augment_name(picked))
         logger.info("第 %d 次选择海克斯%s", self._screen_stage, f"（{level} 级）" if level else "")
         return self._screen_stage
+
+    # ---- 联动 -----------------------------------------------------------
+
+    def _augment_name(self, augment_id: int) -> str:
+        try:
+            info = self._aramkit.augments().get(augment_id)
+        except AramKitError:
+            info = None
+        return info.name if info else str(augment_id)
+
+    @property
+    def chosen_augments(self) -> tuple[int, ...]:
+        """这局已选的海克斯（按鼠标位置推测）。"""
+        return tuple(self._chosen)
+
+    def _owned_items(self, now: float) -> tuple[int, ...]:
+        """身上现在的装备。问不到时沿用上一次的。"""
+        if now - self._owned_at >= ITEMS_REFRESH_S:
+            self._owned_at = now
+            try:
+                if self._live is None:
+                    self._live = self._make_live_client()
+                items = self._live.active_items()
+            except Exception as exc:  # 问不到装备不影响识别
+                logger.info("查询装备失败：%s", exc)
+                items = None
+            if items is not None:
+                self._owned = tuple(sorted(set(items)))
+        return self._owned
+
+    def _track_cursor(self, game: Rect | None, cards: tuple[CardView, ...]) -> None:
+        """记下鼠标现在停在哪张卡上（卡片确实还在屏幕上时才调用）。"""
+        try:
+            point = self._cursor()
+        except Exception:
+            point = None
+        self._hover = card_at(point, game, cards)
+
+    def _synergies(self, champion: int, ids: list[int], stage: int, now: float) -> dict[int, CardSynergy] | None:
+        """几张卡的联动。还在后台计算时返回 None；算不了时返回空字典。"""
+        key = (champion, tuple(ids), self._owned_items(now), tuple(self._chosen), stage)
+        if key != self._syn_key:
+            self._syn_key = key
+            self._syn_future = self._executor.submit(
+                self._aramkit.synergies, champion, list(ids), owned_items=key[2], chosen=key[3], stage=stage
+            )
+        future = self._syn_future
+        if future is None or not future.done():
+            return None
+        try:
+            result = future.result()
+        except Exception as exc:
+            if str(exc) != self._syn_error:
+                logger.warning("海克斯联动数据加载失败：%s", exc)
+                self._syn_error = str(exc)
+            return {}
+        self._syn_error = ""
+        return {card.augment_id: card for card in result}
+
+    def _with_synergy(self, snap: AugmentSnapshot) -> AugmentSnapshot:
+        """联动在后台算好了就补到正在显示的结果里。"""
+        if not snap.synergy_pending or self._syn_key is None:
+            return snap
+        champion, ids, _, _, stage = self._syn_key
+        if snap.champion_id != champion or tuple(c.rating.augment.id for c in snap.cards) != ids:
+            return snap
+        found = self._synergies(champion, list(ids), stage, self._clock())
+        if found is None:
+            return snap
+        cards = tuple(dataclasses.replace(c, synergy=found.get(c.rating.augment.id)) for c in snap.cards)
+        snap = dataclasses.replace(snap, cards=cards, synergy_pending=False)
+        self._last = snap
+        return snap
 
     # ---- 每次轮询 -------------------------------------------------------
 
@@ -346,7 +504,8 @@ class AugmentWatcher:
             self._close_grabber()
             return AugmentSnapshot(game_rect=window.rect, note=f"截图失败：{exc}")
         if showing and not self._should_rescan(image, now):
-            return self._last
+            self._track_cursor(window.rect, self._last.cards)
+            return self._with_synergy(self._last)
 
         self._last_ocr_at = now
         if is_black_frame(image):
@@ -383,15 +542,22 @@ class AugmentWatcher:
         except AramKitError as exc:
             return AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
                                    note=f"ARAMKit 数据加载失败：{exc}")
+        synergies = self._synergies(champion, ids, stage, now)
+        # 联动还在重新算（比如刚买了装备）时，先接着显示上一次的，免得那几行闪一下
+        before = {c.rating.augment.id: c.synergy for c in self._last.cards} if self._last is not None else {}
         views = []
         for card, rating, stage_rating in zip(cards, ratings, stage_ratings):
             line = card.line
             rect = Rect(band.left + round(line.x), band.top + round(line.y), round(line.w), round(line.h))
             others = tuple(a.name for a in card.match.candidates if a.id != card.match.augment.id)
-            views.append(CardView(rating, rect, others, stage_rating))
+            synergy = (synergies if synergies is not None else before).get(card.match.augment.id)
+            views.append(CardView(rating, rect, others, stage_rating, synergy))
+        chosen = tuple(self._augment_name(a) for a in self._chosen)
         gaps = tuple(Rect(band.left + x0, band.top + y0, x1 - x0, y1 - y0) for x0, y0, x1, y1 in missing)
         snap = AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
-                               cards=tuple(views), ocr_lines=ocr_text, stage=stage, capture=image, missing=gaps)
+                               cards=tuple(views), ocr_lines=ocr_text, stage=stage, capture=image,
+                               missing=gaps, chosen=chosen, synergy_pending=synergies is None)
+        self._track_cursor(window.rect, snap.cards)
         if self._last is not None and snap == self._last:
             snap = self._last  # 内容没变就沿用原来的对象，界面不用重画
         self._expected = max(self._expected, len(cards))
@@ -486,6 +652,8 @@ class AugmentWatcher:
         if self._screen_ids:  # 选择界面关掉了（多半是选完了），记下来，下次出现时再判断是不是同一次
             self._prev_screen_ids, self._prev_screen_end = self._screen_ids, now
             self._screen_ids = frozenset()
+            self._pending_pick = self._hover   # 关掉前鼠标停在的那张，多半就是选了的
+        self._hover = None
 
     def reset(self) -> None:
         """离开对局时调用：清掉这局的英雄和上次结果。"""
@@ -502,6 +670,12 @@ class AugmentWatcher:
         self._last_ocr_at = float("-inf")
         self._last_note = ""
         self._last_logged_cards = ()
+        self._owned = ()
+        self._owned_at = float("-inf")
+        self._chosen = []
+        self._hover = self._pending_pick = None
+        self._syn_key = self._syn_future = None
+        self._syn_error = ""
 
     def _close_grabber(self) -> None:
         if self._grabber is not None:

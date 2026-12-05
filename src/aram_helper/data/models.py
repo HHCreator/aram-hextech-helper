@@ -236,3 +236,44 @@ class ChampionBuild:
     skills: tuple[OptionStat, ...] = ()
     core: CoreBuild | None = None
 
+
+
+# ---- 装备和海克斯联动 ------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ItemInfo:
+    id: int
+    name: str
+    boots: bool = False   # 鞋子：一个人只出一双，已经有鞋时不再推荐别的鞋
+
+
+@dataclass(frozen=True)
+class Synergy:
+    """一张海克斯卡和一件装备 / 另一个海克斯的联动。
+
+    value 是“联动值”：两样一起时的胜率，比各自单独时的胜率加起来多出多少（小数，0.03 = 3%）。
+    正数是配合得好，负数是互相拖后腿。算法见 data/synergy.py。
+    """
+
+    kind: str                       # "item" 装备 / "augment" 海克斯
+    id: int
+    name: str
+    value: float
+    win_rate: float | None = None   # 两样一起时的胜率
+    sample_count: int | None = None
+    scope: str = "global"           # "global" 全英雄数据 / "champion" 这个英雄自己的数据
+
+
+@dataclass(frozen=True)
+class CardSynergy:
+    """海克斯选择界面上一张卡的联动，分成“已有”和“可以去配”两部分。"""
+
+    augment_id: int
+    active: tuple[Synergy, ...] = ()     # 和身上已有的装备、这局已选的海克斯（好的在前，拖后腿的在后）
+    items: tuple[Synergy, ...] = ()      # 还没有、可以去出的装备
+    augments: tuple[Synergy, ...] = ()   # 之后几次选择可以去配的海克斯
+
+    @property
+    def empty(self) -> bool:
+        return not self.active and not self.items and not self.augments
