@@ -1,16 +1,21 @@
 from __future__ import annotations
 
+from concurrent.futures import Future
+
 import pytest
 from PIL import Image
 
 from aram_helper.game.augment_watcher import (
     HOLD_S,
     IDLE_OCR_S,
+    ITEMS_REFRESH_S,
     LIVE_RETRY_S,
     MISSING_RESCAN_S,
     REFRESH_S,
     RESUME_S,
+    AugmentSnapshot,
     AugmentWatcher,
+    card_at,
     earned_stages,
 )
 from aram_helper.vision.augment_detector import TITLE_BAND
@@ -61,6 +66,8 @@ class FakeLive:
         self.calls = 0
         self.level = None      # 自己的等级；None 表示查不到
         self.level_calls = 0
+        self.items = None      # 身上的装备；None 表示查不到
+        self.item_calls = 0
 
     def active_champion_key(self):
         self.calls += 1
@@ -69,6 +76,10 @@ class FakeLive:
     def active_level(self):
         self.level_calls += 1
         return self.level
+
+    def active_items(self):
+        self.item_calls += 1
+        return self.items
 
     def close(self):
         pass
@@ -79,13 +90,42 @@ def title(text, x):
     return OcrLine(text, GAME.width * x - (BAND.left - GAME.left), GAME.height * 0.39 - (BAND.top - GAME.top), 90, 22)
 
 
+class ImmediateExecutor:
+    """当场算完的“后台线程”，测试结果是确定的。"""
+
+    def submit(self, fn, *args, **kwargs):
+        future = Future()
+        try:
+            future.set_result(fn(*args, **kwargs))
+        except Exception as exc:
+            future.set_exception(exc)
+        return future
+
+
+class ManualExecutor:
+    """调用 run() 之前一直算不完。"""
+
+    def __init__(self):
+        self.jobs = []
+
+    def submit(self, fn, *args, **kwargs):
+        future = Future()
+        self.jobs.append((future, fn, args, kwargs))
+        return future
+
+    def run(self):
+        for future, fn, args, kwargs in self.jobs:
+            future.set_result(fn(*args, **kwargs))
+        self.jobs = []
+
+
 @pytest.fixture
 def env(fake):
     live = FakeLive()
-    state = {"window": GameWindow(GAME, True), "now": 0.0, "live": live}
+    state = {"window": GameWindow(GAME, True), "now": 0.0, "live": live, "cursor": None}
     engine, grabber = FakeEngine(), FakeGrabber()
 
-    def build(make_engine=lambda: engine, live_key="Yasuo"):
+    def build(make_engine=lambda: engine, live_key="Yasuo", executor=None):
         live.key = live_key
         return AugmentWatcher(
             fake.client(),
@@ -94,6 +134,8 @@ def env(fake):
             make_engine=make_engine,
             make_live_client=lambda: live,
             clock=lambda: state["now"],
+            cursor=lambda: state["cursor"],
+            synergy_executor=executor or ImmediateExecutor(),
         )
 
     return state, engine, grabber, build
@@ -455,3 +497,159 @@ def test_snapshot_keeps_capture_for_diagnostics(env):
     engine.lines = [title("弹跳蜜蜂", 0.3), title("风语者的祝福", 0.5)]
     snap = build().poll(champion_hint=157)
     assert snap.visible and snap.capture is not None
+
+
+# ---- 装备和海克斯联动 --------------------------------------------------------------
+
+
+def over(x):
+    """鼠标停在标题横坐标为 x（比例）的那张卡中间。"""
+    return round(GAME.left + GAME.width * x + 45), round(GAME.top + GAME.height * 0.5)
+
+
+def test_cards_carry_synergy_with_owned_items(env):
+    state, engine, grabber, build = env
+    state["live"].items = [123430, 3006, 3340]             # 毁坏仪式、狂战士胫甲、饰品
+    snap = show(build(), state, engine, grabber, three_cards(), (90, 80, 120))
+    assert not snap.synergy_pending
+    bee, wind, _ = snap.cards
+    assert [s.name for s in bee.synergy.active] == ["毁坏仪式"]
+    assert bee.synergy.items and all(not s.name.endswith(("胫甲", "之靴")) for s in bee.synergy.items)
+    assert wind.synergy.active[0].value < 0                  # 辅助海克斯和 AD 装备：冲突
+
+
+def test_items_asked_at_most_every_few_seconds(env):
+    state, engine, grabber, build = env
+    state["live"].items = [123430]
+    watcher = build()
+    show(watcher, state, engine, grabber, three_cards(), (90, 80, 120))
+    calls = state["live"].item_calls
+    for _ in range(5):                                       # 卡片没变：只对比标题，不问游戏
+        state["now"] += 0.25
+        watcher.poll(157)
+    assert state["live"].item_calls <= calls + 1
+    state["now"] += ITEMS_REFRESH_S + REFRESH_S
+    state["live"].items = [123430, 3046]
+    snap = watcher.poll(157)
+    assert snap.cards[0].synergy is not None
+    assert "幻影之舞" not in [s.name for s in snap.cards[0].synergy.items]   # 已经买了，不再推荐
+
+
+def test_synergy_filled_in_when_background_work_finishes(env):
+    state, engine, grabber, build = env
+    executor = ManualExecutor()
+    watcher = build(executor=executor)
+    first = show(watcher, state, engine, grabber, three_cards(), (90, 80, 120))
+    assert first.visible and first.synergy_pending
+    assert all(card.synergy is None for card in first.cards)   # 评级先出来
+    executor.run()
+    state["now"] += 0.25
+    filled = watcher.poll(157)                                 # 卡片没变，不用重新识别
+    assert engine.calls == 1
+    assert not filled.synergy_pending and filled.cards[0].synergy is not None
+    assert filled.cards[0].rating == first.cards[0].rating
+
+
+def test_synergy_failure_does_not_break_ratings(env, fake):
+    state, engine, grabber, build = env
+    watcher = build()
+    first = show(watcher, state, engine, grabber, three_cards(), (90, 80, 120))
+    assert first.cards[0].synergy is not None
+    fake.offline = True                                        # 之后的数据都下载不了
+    watcher.reset()
+    snap = show(watcher, state, engine, grabber, other_cards(), (200, 180, 90))
+    assert snap.visible and not snap.synergy_pending
+    assert all(card.synergy is None for card in snap.cards)
+
+
+def test_card_under_the_cursor_when_the_screen_closes_is_the_pick(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    state["cursor"] = over(0.5)                                # 鼠标在风语者的祝福上
+    first = show(watcher, state, engine, grabber, three_cards(), (90, 80, 120))
+    assert first.chosen == ()
+    close_screen(watcher, state, engine, grabber)
+    state["cursor"] = (0, 0)                                   # 选完以后鼠标去哪都不影响
+    second = show(watcher, state, engine, grabber, other_cards(), (200, 180, 90))
+    assert second.stage == 2
+    assert second.chosen == ("风语者的祝福",) and watcher.chosen_augments == (1095,)
+    # 联动按已选的海克斯算：鼓声暴起和风语者的祝福不在彼此的前 10 组合里，没有“已有”的海克斯联动
+    assert all(s.kind == "item" for c in second.cards for s in c.synergy.active)
+
+
+def test_pick_follows_the_last_card_the_cursor_was_on(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    state["cursor"] = over(0.3)
+    show(watcher, state, engine, grabber, three_cards(), (90, 80, 120))
+    state["cursor"] = over(0.7)                                # 看了一圈，最后点了罪恶快感
+    state["now"] += 0.25
+    watcher.poll(157)
+    close_screen(watcher, state, engine, grabber)
+    snap = show(watcher, state, engine, grabber, other_cards(), (200, 180, 90))
+    assert snap.chosen == ("罪恶快感",)
+
+
+def test_hidden_screen_is_not_a_pick(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    state["cursor"] = over(0.3)
+    show(watcher, state, engine, grabber, three_cards(), (90, 80, 120))
+    close_screen(watcher, state, engine, grabber)              # 按 Tab 挡住了一下
+    state["cursor"] = over(0.5)
+    again = show(watcher, state, engine, grabber, three_cards(), (90, 80, 120))
+    assert again.stage == 1 and again.chosen == ()
+    close_screen(watcher, state, engine, grabber)
+    state["now"] += RESUME_S
+    snap = show(watcher, state, engine, grabber, other_cards(), (200, 180, 90))
+    assert snap.chosen == ("风语者的祝福",)                    # 只算最后真正关掉前停的那张
+
+
+def test_cursor_outside_cards_records_nothing(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    state["cursor"] = (GAME.left + 10, GAME.top + 10)          # 左上角，不在任何一张卡上
+    show(watcher, state, engine, grabber, three_cards(), (90, 80, 120))
+    close_screen(watcher, state, engine, grabber)
+    assert show(watcher, state, engine, grabber, other_cards(), (200, 180, 90)).chosen == ()
+
+
+def test_chosen_cleared_for_a_new_game(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    state["cursor"] = over(0.3)
+    show(watcher, state, engine, grabber, three_cards(), (90, 80, 120))
+    close_screen(watcher, state, engine, grabber)
+    assert show(watcher, state, engine, grabber, other_cards(), (200, 180, 90)).chosen == ("弹跳蜜蜂",)
+    watcher.reset()
+    assert watcher.chosen_augments == ()
+    assert show(watcher, state, engine, grabber, three_cards(), (90, 80, 120)).chosen == ()
+
+
+def test_card_at():
+    snap = AugmentSnapshot(game_rect=GAME)
+    cards = [type("C", (), {"title_rect": Rect(GAME.left + 500 + 400 * i, 400, 90, 22),
+                            "rating": type("R", (), {"augment": type("A", (), {"id": 10 + i})})})() for i in range(3)]
+    mid_y = GAME.top + GAME.height // 2
+    assert card_at((GAME.left + 545, mid_y), snap.game_rect, cards) == 10
+    assert card_at((GAME.left + 545 + 190, mid_y), snap.game_rect, cards) == 10     # 离第一张近
+    assert card_at((GAME.left + 545 + 210, mid_y), snap.game_rect, cards) == 11
+    assert card_at((GAME.left + 545 + 800 + 250, mid_y), snap.game_rect, cards) is None   # 最右边一张的外面
+    assert card_at((GAME.left + 545, GAME.top + 20), snap.game_rect, cards) is None       # 太靠上
+    assert card_at(None, snap.game_rect, cards) is None
+    assert card_at((GAME.left + 545, mid_y), snap.game_rect, []) is None
+    # 中间那张没认出来：它的位置不算给左右两张
+    sides = [cards[0], cards[2]]
+    assert card_at((GAME.left + 945, mid_y), snap.game_rect, sides) is None
+    assert card_at((GAME.left + 545 + 150, mid_y), snap.game_rect, sides) == 10
+
+
+def test_background_synergy_runs_on_a_daemon_thread():
+    from aram_helper.game.augment_watcher import DaemonExecutor
+
+    future = DaemonExecutor().submit(lambda a, b=0: a + b, 1, b=2)
+    assert future.result(timeout=2) == 3
+    failing = DaemonExecutor().submit(lambda: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        failing.result(timeout=2)
+    assert isinstance(AugmentWatcher(None)._executor, DaemonExecutor)   # 默认就用它

@@ -2619,5 +2619,295 @@
     }
    ]
   }
+ },
+ "augmentCombinations": [
+  {
+   "rank": 1,
+   "augmentIds": [
+    1058,
+    3048
+   ],
+   "sampleCount": 19351,
+   "pickRate": 0.0049,
+   "winRate": 0.77
+  },
+  {
+   "rank": 2,
+   "augmentIds": [
+    3048,
+    3078
+   ],
+   "sampleCount": 34385,
+   "pickRate": 0.0088,
+   "winRate": 0.7486
+  },
+  {
+   "rank": 3,
+   "augmentIds": [
+    1206,
+    3048
+   ],
+   "sampleCount": 11085,
+   "pickRate": 0.0028,
+   "winRate": 0.7495
+  },
+  {
+   "rank": 4,
+   "augmentIds": [
+    1058,
+    3078
+   ],
+   "sampleCount": 118751,
+   "pickRate": 0.0304,
+   "winRate": 0.7281
+  },
+  {
+   "rank": 5,
+   "augmentIds": [
+    2009,
+    3048
+   ],
+   "sampleCount": 10039,
+   "pickRate": 0.0026,
+   "winRate": 0.7292
+  },
+  {
+   "rank": 6,
+   "augmentIds": [
+    3048,
+    3132
+   ],
+   "sampleCount": 1020,
+   "pickRate": 0.0003,
+   "winRate": 0.7422
+  },
+  {
+   "rank": 7,
+   "augmentIds": [
+    1080,
+    3048
+   ],
+   "sampleCount": 14700,
+   "pickRate": 0.0038,
+   "winRate": 0.7219
+  },
+  {
+   "rank": 8,
+   "augmentIds": [
+    1007,
+    3048
+   ],
+   "sampleCount": 10640,
+   "pickRate": 0.0027,
+   "winRate": 0.721
+  },
+  {
+   "rank": 9,
+   "augmentIds": [
+    1333,
+    3048
+   ],
+   "sampleCount": 6416,
+   "pickRate": 0.0016,
+   "winRate": 0.7195
+  },
+  {
+   "rank": 10,
+   "augmentIds": [
+    2083,
+    3048
+   ],
+   "sampleCount": 4338,
+   "pickRate": 0.0011,
+   "winRate": 0.7201
+  }
+ ],
+ "items": {
+  "filtered": {
+   "all": [
+    {
+     "id": 123430,
+     "rank": 1,
+     "sampleCount": 3570861,
+     "pickRate": 0.7005,
+     "winRate": 0.6314
+    },
+    {
+     "id": 3008,
+     "rank": 2,
+     "sampleCount": 426318,
+     "pickRate": 0.0836,
+     "winRate": 0.6297
+    },
+    {
+     "id": 3065,
+     "rank": 3,
+     "sampleCount": 423011,
+     "pickRate": 0.083,
+     "winRate": 0.6148
+    },
+    {
+     "id": 6333,
+     "rank": 4,
+     "sampleCount": 2811681,
+     "pickRate": 0.5515,
+     "winRate": 0.6106
+    },
+    {
+     "id": 3032,
+     "rank": 6,
+     "sampleCount": 2301680,
+     "pickRate": 0.4515,
+     "winRate": 0.6086
+    },
+    {
+     "id": 3006,
+     "rank": 7,
+     "sampleCount": 2291598,
+     "pickRate": 0.4495,
+     "winRate": 0.5955
+    },
+    {
+     "id": 2517,
+     "rank": 8,
+     "sampleCount": 280457,
+     "pickRate": 0.055,
+     "winRate": 0.5926
+    },
+    {
+     "id": 3046,
+     "rank": 9,
+     "sampleCount": 813819,
+     "pickRate": 0.1596,
+     "winRate": 0.5896
+    },
+    {
+     "id": 3111,
+     "rank": 11,
+     "sampleCount": 653309,
+     "pickRate": 0.1282,
+     "winRate": 0.5794
+    },
+    {
+     "id": 3031,
+     "rank": 12,
+     "sampleCount": 2907666,
+     "pickRate": 0.5704,
+     "winRate": 0.5761
+    },
+    {
+     "id": 3153,
+     "rank": 18,
+     "sampleCount": 2899417,
+     "pickRate": 0.5688,
+     "winRate": 0.5668
+    },
+    {
+     "id": 3036,
+     "rank": 20,
+     "sampleCount": 408179,
+     "pickRate": 0.0801,
+     "winRate": 0.5627
+    },
+    {
+     "id": 3072,
+     "rank": 21,
+     "sampleCount": 595074,
+     "pickRate": 0.1167,
+     "winRate": 0.5619
+    },
+    {
+     "id": 3139,
+     "rank": 22,
+     "sampleCount": 55737,
+     "pickRate": 0.0109,
+     "winRate": 0.5605
+    },
+    {
+     "id": 6665,
+     "rank": 23,
+     "sampleCount": 615982,
+     "pickRate": 0.1208,
+     "winRate": 0.5572
+    },
+    {
+     "id": 3047,
+     "rank": 24,
+     "sampleCount": 63071,
+     "pickRate": 0.0124,
+     "winRate": 0.5581
+    },
+    {
+     "id": 3091,
+     "rank": 26,
+     "sampleCount": 521924,
+     "pickRate": 0.1024,
+     "winRate": 0.553
+    },
+    {
+     "id": 2504,
+     "rank": 30,
+     "sampleCount": 81231,
+     "pickRate": 0.0159,
+     "winRate": 0.5503
+    },
+    {
+     "id": 6672,
+     "rank": 31,
+     "sampleCount": 298208,
+     "pickRate": 0.0585,
+     "winRate": 0.5481
+    },
+    {
+     "id": 6676,
+     "rank": 40,
+     "sampleCount": 152161,
+     "pickRate": 0.0298,
+     "winRate": 0.5321
+    },
+    {
+     "id": 6673,
+     "rank": 42,
+     "sampleCount": 423669,
+     "pickRate": 0.0831,
+     "winRate": 0.5284
+    },
+    {
+     "id": 3033,
+     "rank": 45,
+     "sampleCount": 385169,
+     "pickRate": 0.0756,
+     "winRate": 0.5203
+    },
+    {
+     "id": 3143,
+     "rank": 53,
+     "sampleCount": 278545,
+     "pickRate": 0.0546,
+     "winRate": 0.5091
+    },
+    {
+     "id": 6695,
+     "rank": 60,
+     "sampleCount": 58661,
+     "pickRate": 0.0115,
+     "winRate": 0.4952
+    },
+    {
+     "id": 3084,
+     "rank": 64,
+     "sampleCount": 357523,
+     "pickRate": 0.0701,
+     "winRate": 0.4827
+    },
+    {
+     "id": 3074,
+     "rank": 70,
+     "sampleCount": 30210,
+     "pickRate": 0.0059,
+     "winRate": 0.5402
+    }
+   ]
+  }
  }
 }
