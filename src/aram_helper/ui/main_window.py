@@ -348,7 +348,10 @@ class MainWindow(QWidget):
         if aug.visible:
             names = "、".join(card.rating.augment.name for card in aug.cards)
             stage = f"（第 {aug.stage} 次选择）" if aug.stage else ""
-            self._set("augments", f"已认出 {len(aug.cards)} 张{stage}：{names}", "ok")
+            if aug.missing:
+                self._set("augments", f"已认出 {len(aug.cards)} 张{stage}：{names}；还有 {len(aug.missing)} 张没认出", "warn")
+            else:
+                self._set("augments", f"已认出 {len(aug.cards)} 张{stage}：{names}", "ok")
         elif aug.note:
             self._set("augments", aug.note, "warn")
         else:

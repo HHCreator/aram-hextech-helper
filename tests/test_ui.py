@@ -835,3 +835,20 @@ def test_tray_menu_has_shortcut_options(qapp, tmp_path, monkeypatch):
         h.tray.hide()
         for w in (h.main, h.tier, h.overlay):
             w.deleteLater()
+
+
+def test_overlay_marks_card_that_was_not_recognized(helper, fake):
+    from aram_helper.ui.augment_overlay import missing_rects
+
+    client = fake.client()
+    rects = (Rect(300, 420, 90, 22), Rect(700, 420, 90, 22), Rect(1100, 420, 90, 22))
+    cards = tuple(CardView(r, rect) for r, rect in zip(client.rate_augments(157, [3048, 1095, 1322]), rects))
+    aug = AugmentSnapshot(champion_id=157, game_rect=Rect(0, 0, 1920, 1080), cards=cards,
+                          missing=(Rect(1383, 410, 307, 44),))
+    (gap,) = missing_rects(aug, 1.0)
+    assert gap.bottom() < 410 and abs(gap.center().x() - 1536.5) < 1   # 在那张卡标题的上方
+    helper.on_snapshot(IN_GAME)
+    helper.on_augments(aug)
+    assert helper.overlay.geometry().right() >= gap.right()           # 悬浮层把提示也包进去了
+    assert not helper.overlay.grab().isNull()
+    assert "还有 1 张没认出" in helper.main.diagnostics_text()

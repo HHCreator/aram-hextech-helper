@@ -50,13 +50,21 @@ class FakeEngine:
     name = "fake"
 
     def __init__(self):
-        self.lines = []
+        self.lines = []        # 整条横带识别出的文字
+        self.slot_texts = []   # 单独截出一张卡识别时读到的标题
         self.calls = 0
+        self.slot_calls = 0
         self.sizes = []
 
     def recognize(self, image):
         self.calls += 1
         self.sizes.append(image.size)
+        if image.width < image.height * 5:
+            # 单独截出来的一张卡（又窄又放大过）：标题在这张图的正中、横带里标题那一排的高度
+            self.slot_calls += 1
+            scale = image.height / BAND.height
+            y = (GAME.height * 0.39 - (BAND.top - GAME.top)) * scale
+            return [OcrLine(t, image.width / 2 - 45 * scale, y, 90 * scale, 22 * scale) for t in self.slot_texts]
         return self.lines
 
 
@@ -356,7 +364,11 @@ def test_missing_card_is_retried_slowly_when_nothing_changes(env):
     assert engine.calls == 2                # 画面没变，同一张图再认一次也是一样的结果
     state["now"] += MISSING_RESCAN_S - 0.25
     watcher.poll(157)
-    assert engine.calls == 3                # 少了一张：隔一会儿再试一次
+    # 少了一张：隔一会儿再试一次；这时画面已经稳定，那张卡也单独放大认一次
+    assert engine.calls == 4 and engine.slot_calls == 1
+    state["now"] += MISSING_RESCAN_S
+    watcher.poll(157)
+    assert engine.calls == 5 and engine.slot_calls == 1   # 同一个画面只单独认一次
 
 
 def test_idle_recognition_is_throttled(env):
@@ -497,6 +509,95 @@ def test_snapshot_keeps_capture_for_diagnostics(env):
     engine.lines = [title("弹跳蜜蜂", 0.3), title("风语者的祝福", 0.5)]
     snap = build().poll(champion_hint=157)
     assert snap.visible and snap.capture is not None
+
+
+# ---- 四张卡（“音乐大师”场地）：漏掉的那张单独再认 ----------------------------------
+
+
+def four_cards():
+    return [title("弹跳蜜蜂", 0.2), title("风语者的祝福", 0.4), title("罪恶快感", 0.6), title("虹吸", 0.8)]
+
+
+# 第四张卡的标题在截取区域里的大概位置（画面宽度 80% 处、高度 39% 处）
+FOURTH_TITLE = (1370, 55, 1490, 95)
+
+
+def test_four_cards(env):
+    state, engine, grabber, build = env
+    engine.lines = four_cards()
+    snap = build().poll(157)
+    assert [c.rating.augment.name for c in snap.cards] == ["弹跳蜜蜂", "风语者的祝福", "罪恶快感", "虹吸"]
+    assert snap.missing == () and engine.slot_calls == 0
+
+
+def test_card_missed_in_the_band_is_read_on_its_own(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    engine.lines = four_cards()[:3]          # 整条横带里第四张没认出来
+    engine.slot_texts = ["虹吸"]             # 单独截出来放大后认得出
+    snap = watcher.poll(157)
+    assert len(snap.cards) == 3 and engine.slot_calls == 0   # 刚出现，先等画面稳定
+    (gap,) = snap.missing                                     # 但已经知道那里有一张卡
+    assert abs(gap.left + gap.width / 2 - (GAME.left + GAME.width * 0.8)) < 5   # 按左右对称推算的位置
+    state["now"] += MISSING_RESCAN_S
+    snap = watcher.poll(157)
+    assert [c.rating.augment.name for c in snap.cards] == ["弹跳蜜蜂", "风语者的祝福", "罪恶快感", "虹吸"]
+    assert snap.missing == () and engine.slot_calls == 1
+    found = snap.cards[3].title_rect
+    assert abs(found.left + found.width / 2 - (GAME.left + GAME.width * 0.8)) <= 2   # 坐标换回了整个屏幕
+    for _ in range(3):                       # 画面没变：定时重新识别时沿用单独认出的结果
+        state["now"] += REFRESH_S
+        assert len(watcher.poll(157).cards) == 4
+    assert engine.slot_calls == 1
+
+
+def test_rerolled_fourth_card_is_read_again(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    engine.lines = four_cards()[:3]
+    engine.slot_texts = ["虹吸"]
+    watcher.poll(157)
+    state["now"] += MISSING_RESCAN_S
+    assert watcher.poll(157).cards[3].rating.augment.name == "虹吸"
+    engine.slot_texts = ["尤里卡"]           # 刷新了第四张
+    grabber.patches = [(FOURTH_TITLE, (230, 230, 230))]
+    state["now"] += 0.25
+    snap = watcher.poll(157)
+    # 画面刚变，先等它稳定再认；这期间接着显示上次的（鼠标移上去卡片发亮时标签不闪）
+    assert snap.cards[3].rating.augment.name == "虹吸" and engine.slot_calls == 1
+    state["now"] += MISSING_RESCAN_S
+    snap = watcher.poll(157)
+    assert snap.cards[3].rating.augment.name == "尤里卡" and engine.slot_calls == 2
+
+
+def test_unreadable_card_is_marked_and_not_read_over_and_over(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    engine.lines = four_cards()[1:]          # 第一张怎么都认不出来
+    watcher.poll(157)
+    for _ in range(4):
+        state["now"] += MISSING_RESCAN_S
+        snap = watcher.poll(157)
+    assert len(snap.cards) == 3 and len(snap.missing) == 1
+    assert engine.slot_calls == 1            # 同一个画面只单独认一次
+    assert any(text.startswith("[单独识别第 1 张]") for text in snap.ocr_lines)
+    calls = engine.calls
+    state["now"] += 0.25
+    watcher.poll(157)
+    assert engine.calls == calls             # 也不会因为少一张就一直重新识别
+
+
+def test_cards_still_flying_in_are_watched(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    engine.lines = four_cards()[:2]          # 动画还没放完，只认出左边两张
+    snap = watcher.poll(157)
+    assert len(snap.cards) == 2 and len(snap.missing) == 2
+    engine.lines = four_cards()              # 另外两张飞进来了
+    grabber.patches = [(FOURTH_TITLE, (230, 230, 230))]
+    state["now"] += 0.25
+    snap = watcher.poll(157)                 # 标题区域一变就马上重新识别
+    assert len(snap.cards) == 4 and snap.missing == () and engine.slot_calls == 0
 
 
 # ---- 装备和海克斯联动 --------------------------------------------------------------
