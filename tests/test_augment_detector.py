@@ -241,3 +241,41 @@ def test_text_away_from_the_missing_card_is_not_used(index):
     slot = Slot(cx=W * 0.8 - W * TITLE_BAND[0], spacing=W * 0.2)
     far = [line("不祥契约", 0.66, 0.397, w=0.046)]        # 离这张卡的中心太远
     assert recover_card(far, index, cards, slot, BAND_HEIGHT) is None
+
+
+# ---- Hao 的真实截图（2026-12-04，英文客户端 1920×1080）里 RapidOCR 读到的文字和位置 ----------
+# 卡片标题是底端对齐的：折成两行的标题第一行比只有一行的标题高 27 像素，超过了同排容差。
+# 以前按第一行的高度判断同一排，三张里总有一张被丢掉（少数的那种）。
+
+
+def test_real_screenshot_two_wrapped_titles_and_one_single(english):
+    lines = [
+        OcrLine("Upgrade Sword of", 353, 51, 173, 23),
+        OcrLine("Empowered By The", 714, 52, 185, 20),
+        OcrLine("Blossoming Dawn", 352, 77, 171, 24),
+        OcrLine("Faithful", 768, 78, 76, 21),
+        OcrLine("Infinite Recursion", 1090, 78, 167, 21),   # 以前被丢掉的那张
+        OcrLine("Utility", 417, 105, 42, 21),
+        OcrLine("General", 783, 107, 49, 18),
+        OcrLine("Utility", 1153, 105, 43, 21),
+    ]
+    cards = detect_cards(lines, english, BAND_HEIGHT)
+    assert ids(cards) == [1379, 2004, 1388]
+    assert missing_slots(cards, BAND_WIDTH, H) == []
+
+
+def test_real_screenshot_one_wrapped_title_and_two_single(english):
+    lines = [
+        OcrLine("Empowered By The", 714, 52, 185, 20),     # 以前被丢掉的那张
+        OcrLine("Protein Shake", 369, 75, 137, 26),
+        OcrLine("Faithful", 769, 78, 75, 22),
+        OcrLine("Riteof Ascension", 1091, 76, 165, 24),
+        OcrLine("Utility", 384, 103, 45, 22),
+        OcrLine("Resilience", 429, 104, 63, 21),
+        OcrLine("General", 783, 107, 49, 18),
+        OcrLine("Damage", 1125, 107, 53, 18),
+        OcrLine("Utility", 1183, 107, 40, 18),
+    ]
+    cards = detect_cards(lines, english, BAND_HEIGHT)
+    assert ids(cards) == [1324, 2004, 2099]
+    assert missing_slots(cards, BAND_WIDTH, H) == []
