@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath 的 Artifact configuration（在 SignPath 网页的项目里新建一个，把这段整个粘进去，设成默认）。
+
+  build.yml 交给 SignPath 的是一个只装着 AramHexHelper.exe 的 zip（GitHub Actions 的构建产物都是 zip）。
+  只签我们自己源码打出来的 AramHexHelper.exe；_internal 里的 Python、Qt、onnxruntime 等第三方库不签。
+  产品名称和版本号必须和 exe 里的一致（packaging/AramHexHelper.spec 写进去，build.yml 会检查），
+  版本号由 build.yml 用参数 version 传进来，等于 src/aram_helper/__init__.py 里的 __version__。
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="AramHexHelper.exe" product-name="ARAM Hextech Helper" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

@@ -19,7 +19,7 @@
 2. 解压到任意文件夹，双击里面的 `AramHexHelper.exe`。不需要安装 Python，也不需要管理员权限。同一个文件夹里还有 `使用说明.txt`、`创建快捷方式.bat` 和 `卸载.bat`。
    想以后不用再打开这个文件夹：第一次打开时主窗口顶上会提示“创建桌面快捷方式”，点一下就行；也可以双击 `创建快捷方式.bat`，在桌面和开始菜单各放一个“海克斯大乱斗助手”。
    （不要把 exe 本身拖到桌面：它离开旁边的 `_internal` 文件夹就打不开了。）
-3. 第一次打开时 Windows 可能提示“Windows 已保护你的电脑”：这是因为程序没有付费签名。点“更多信息”→“仍要运行”即可。
+3. 第一次打开时 Windows 可能提示“Windows 已保护你的电脑”：这是 Windows 对没有数字签名、或者下载的人还不多的新程序的提示，不是病毒。点“更多信息”→“仍要运行”即可。签名的情况见下面的[代码签名政策](#代码签名政策code-signing-policy)。
 4. 游戏设置里把显示模式改成 **无边框**（全屏窗口化），海克斯评级才能盖在游戏上面。
 
 打开后：
@@ -50,6 +50,13 @@
 识别不出来时，主窗口的“海克斯识别”和“识别到的文字”两行会说明原因（比如游戏不在前台、截到黑屏、语言不支持）。点“导出诊断文件”会弹出“另存为”窗口让你选保存位置（默认桌面），保存后自动打开所在文件夹，直接把它发给开发者就行：有海克斯截图时是 zip（诊断信息.txt + 最近一次识别的截图），没有截图就是一个 txt。这个文件只在你点按钮并选好位置后才会生成。旁边的“复制”按钮只复制文字版。
 
 数据只放在内存里，不往硬盘写文件（唯一的例外是你点了“创建快捷方式”时建的那个快捷方式）；每次启动从 ARAMKit 重新下载，需要联网。ARAMKit 有两个数据地址：中文站用的 data.aramkit.cn 和英文站用的 data.aramkit.com，内容完全一样。程序一启动两个一起试，用先连上的那个；正在用的出错就马上换另一个。所以 aramkit.cn 和 aramkit.com 能打开其中一个就能用。两个都连不上时程序照常运行，主窗口“数据”一行会写明每个地址错在哪，每 30 秒自动重试，网络好了不用重启。主窗口“数据”一行也会显示正在用哪个地址，诊断文件里有每个地址的成败记录。
+
+## 代码签名政策（Code signing policy）
+
+Windows 版的 `AramHexHelper.exe` 正在申请 [SignPath Foundation](https://signpath.org/) 给开源项目的免费代码签名，通过后发布的版本会签名：
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+只签 GitHub Actions 从这个仓库源码打包出来的 exe，每次签名都由维护者手动批准。签什么、谁负责、隐私政策（程序只从 ARAMKit 下载公开数据，不上传任何个人信息）见 [代码签名政策 / Code signing policy](docs/CODE_SIGNING_POLICY.md)。
 
 ## 卸载
 
@@ -119,8 +126,10 @@ dist\AramHexHelper\AramHexHelper.exe --self-test   # 检查界面和文字识别
 ```
 
 GitHub Actions 会在每次推送时自动打包，并在 Windows 上跑自检和一遍真实的卸载（[build.yml](.github/workflows/build.yml)、[test_uninstall.ps1](packaging/test_uninstall.ps1)）。
+Actions 打包时用 [packaging/build-constraints.txt](packaging/build-constraints.txt) 固定依赖版本，同一份源码每次打出来的 exe 用的库都一样；本地打包不受影响。
 
 发布新版本：先把 `src/aram_helper/__init__.py` 和 `pyproject.toml` 里的版本号改好，写好 `docs/releases/v版本号.md`（发布说明），合并到 main 后推送同名标签（例如 `v0.2.0`），就会自动打包 zip 并发布到 Releases。标签和程序版本号不一致时不会发布。
+设置好 SignPath 以后，推送标签时 exe 会先交给 SignPath 签名，要在 SignPath 网页上批准后才发布，见 [docs/SIGNPATH-SETUP.md](docs/SIGNPATH-SETUP.md)。
 
 ## 参考
 

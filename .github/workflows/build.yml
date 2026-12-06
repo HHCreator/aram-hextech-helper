@@ -3,12 +3,21 @@ name: Build Windows app
 # 每次推送和 PR 都打包一次，并在 Windows 上运行 exe 自检、实际跑一遍卸载；
 # 推送 v 开头的标签（例如 v0.2.0）时，另外发布到 GitHub Releases
 # （zip 里有 exe、创建快捷方式.bat、卸载.bat、使用说明.txt；有 docs/releases/<标签>.md 时用它当发布说明）。
+#
+# 代码签名（SignPath Foundation，免费给开源项目用）：仓库设置了 Actions 变量 SIGNPATH_PROJECT_SLUG 以后，
+# 推送标签时先把 AramHexHelper.exe 交给 SignPath 签名（要在 SignPath 网页上手动批准），发布的 zip 里就是签过名的 exe。
+# 没设置时跳过签名，和以前一样发布未签名的版本。设置方法见 docs/SIGNPATH-SETUP.md。
 on:
   push:
     branches: [main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      sign:
+        description: "也交给 SignPath 签名（试签名用；需要在 SignPath 网页上批准）"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +25,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    outputs:
+      exe-artifact-id: ${{ steps.upload-exe.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,7 +35,8 @@ jobs:
       - name: Install
         run: |
           python -m pip install --upgrade pip
-          python -m pip install ".[build]"
+          # 固定版本：同一份源码每次打出来的 exe 一样（见 packaging/build-constraints.txt）
+          python -m pip install -c packaging/build-constraints.txt ".[build]"
       - name: Build exe
         run: python -m PyInstaller packaging/AramHexHelper.spec --noconfirm
       - name: Self-test the exe
@@ -38,6 +50,16 @@ jobs:
           "Bundle size: {0:N0} MB" -f (($files | Measure-Object Length -Sum).Sum / 1MB)
           $files | Sort-Object Length -Descending | Select-Object -First 20 |
             ForEach-Object { "{0,8:N1} MB  {1}" -f ($_.Length / 1MB), $_.FullName.Substring($PWD.Path.Length + 1) }
+      - name: Check exe version info
+        # 代码签名要求 exe 里的产品名称和版本号正确（右键 exe → 属性 → 详细信息）
+        shell: pwsh
+        run: |
+          $version = [regex]::Match((Get-Content src/aram_helper/__init__.py -Raw -Encoding utf8), '__version__ = "(.+?)"').Groups[1].Value
+          $info = (Get-Item dist\AramHexHelper\AramHexHelper.exe).VersionInfo
+          $info | Format-List ProductName, ProductVersion, FileVersion, FileDescription, OriginalFilename, LegalCopyright
+          if ($info.ProductName -ne 'ARAM Hextech Helper') { throw "ProductName is '$($info.ProductName)'" }
+          if ($info.ProductVersion -ne $version) { throw "ProductVersion is '$($info.ProductVersion)', expected '$version'" }
+          if ($info.FileVersion -ne $version) { throw "FileVersion is '$($info.FileVersion)', expected '$version'" }
       - name: Test shortcuts and uninstaller
         # 在带中文、空格、括号的路径里真的跑一遍“创建快捷方式.bat”“卸载.bat”和程序里的卸载方式
         shell: pwsh
@@ -47,10 +69,82 @@ jobs:
           name: AramHexHelper-win64
           path: dist/
           if-no-files-found: error
+      - name: Upload exe for signing
+        # 只把我们自己的 AramHexHelper.exe 交给 SignPath 签名；_internal 里的第三方库不签
+        id: upload-exe
+        if: vars.SIGNPATH_PROJECT_SLUG != '' && (startsWith(github.ref, 'refs/tags/v') || inputs.sign)
+        uses: actions/upload-artifact@v4
+        with:
+          name: AramHexHelper-exe-unsigned
+          path: dist/AramHexHelper/AramHexHelper.exe
+          if-no-files-found: error
+
+  sign:
+    # 设置了 SignPath 才会运行；没设置时跳过，release 照常发布未签名的版本
+    if: vars.SIGNPATH_PROJECT_SLUG != '' && (startsWith(github.ref, 'refs/tags/v') || inputs.sign)
+    needs: build
+    runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read version
+        id: version
+        shell: pwsh
+        run: |
+          $version = [regex]::Match((Get-Content src/aram_helper/__init__.py -Raw -Encoding utf8), '__version__ = "(.+?)"').Groups[1].Value
+          "version=$version" >> $env:GITHUB_OUTPUT
+      - name: Sign with SignPath
+        # 提交后要到 SignPath 网页（或邮件里的链接）点 Approve，最多等 1 小时
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          github-artifact-id: ${{ needs.build.outputs.exe-artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+          parameters: |
+            version: "${{ steps.version.outputs.version }}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: AramHexHelper-win64
+          path: dist
+      - name: Put the signed exe into the app folder
+        shell: pwsh
+        run: |
+          Copy-Item signed\AramHexHelper.exe dist\AramHexHelper\AramHexHelper.exe -Force
+          $sig = Get-AuthenticodeSignature dist\AramHexHelper\AramHexHelper.exe
+          "Status: $($sig.Status)"
+          "Signer: $($sig.SignerCertificate.Subject)"
+          "Timestamp: $($sig.TimeStamperCertificate.Subject)"
+          if ($env:GITHUB_REF -like 'refs/tags/v*' -and $sig.Status -ne 'Valid') {
+            throw "the exe is not validly signed: $($sig.Status) $($sig.StatusMessage)"
+          }
+          if ($sig.Status -eq 'NotSigned') { throw "SignPath returned an unsigned exe" }
+      - name: Self-test the signed exe
+        # 确认签名后 exe 还能正常打开（PyInstaller 的 exe 后面附带了程序数据）
+        shell: pwsh
+        run: |
+          $env:ARAM_HELPER_SELFTEST_REPORT = "$PWD\selftest.txt"
+          $p = Start-Process -FilePath "dist\AramHexHelper\AramHexHelper.exe" -ArgumentList "--self-test" -Wait -PassThru
+          if (Test-Path selftest.txt) { Get-Content selftest.txt -Encoding utf8 }
+          if ($p.ExitCode -ne 0) { throw "signed exe self-test failed with exit code $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AramHexHelper-win64-signed
+          path: dist/
+          if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    # 签名没设置（sign 被跳过）时发布未签名的版本；设置了签名但签名失败时不发布
+    if: >-
+      always() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' &&
+      (needs.sign.result == 'success' || needs.sign.result == 'skipped')
+    needs: [build, sign]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -66,7 +160,7 @@ jobs:
           fi
       - uses: actions/download-artifact@v4
         with:
-          name: AramHexHelper-win64
+          name: ${{ needs.sign.result == 'success' && 'AramHexHelper-win64-signed' || 'AramHexHelper-win64' }}
           path: dist
       - name: Zip
         # 用 Python 打包：中文文件名（创建快捷方式.bat、卸载.bat、使用说明.txt）带 UTF-8 标记，Windows 解压不会乱码
@@ -87,10 +181,27 @@ jobs:
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
+          SIGNED: ${{ needs.sign.result == 'success' }}
         run: |
           zip="AramHexHelper-${GITHUB_REF_NAME}-win64.zip"
           notes="docs/releases/${GITHUB_REF_NAME}.md"
-          if [ -f "$notes" ]; then notes_args=(--notes-file "$notes"); else notes_args=(--generate-notes); fi
+          # 下载页要写明代码签名政策（Code signing policy），签过名的版本再加上 SignPath 要求的署名
+          policy="https://github.com/${GITHUB_REPOSITORY}/blob/main/docs/CODE_SIGNING_POLICY.md"
+          {
+            echo
+            echo "---"
+            if [ "$SIGNED" = "true" ]; then
+              echo "AramHexHelper.exe 已数字签名，发布者显示为 SignPath Foundation。"
+              echo "Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)."
+            fi
+            echo "代码签名政策 / [Code signing policy]($policy)"
+          } > footer.md
+          if [ -f "$notes" ]; then
+            cat "$notes" footer.md > notes.md
+            notes_args=(--notes-file notes.md)
+          else
+            notes_args=(--generate-notes --notes-file footer.md)
+          fi
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$zip" --clobber --repo "$GITHUB_REPOSITORY"
           else
