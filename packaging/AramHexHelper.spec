@@ -10,12 +10,40 @@
 
 import importlib.util
 import os
+import re
 
 import yaml
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
+from PyInstaller.utils.win32 import versioninfo as vi
 
 ROOT = os.path.dirname(SPECPATH)
 SRC = os.path.join(ROOT, "src")
+
+# exe 的“详细信息”（右键 → 属性 → 详细信息）。代码签名（SignPath）会检查产品名称和产品版本，
+# 所以产品名称固定不变，产品版本直接用 src/aram_helper/__init__.py 里的 __version__。
+PRODUCT_NAME = "ARAM Hextech Helper"
+with open(os.path.join(SRC, "aram_helper", "__init__.py"), encoding="utf-8") as f:
+    VERSION = re.search(r'__version__ = "(.+?)"', f.read()).group(1)
+_numbers = [int(n) for n in re.findall(r"\d+", VERSION)[:4]]
+VERSION_TUPLE = tuple(_numbers + [0] * (4 - len(_numbers)))
+version_info = vi.VSVersionInfo(
+    ffi=vi.FixedFileInfo(filevers=VERSION_TUPLE, prodvers=VERSION_TUPLE),
+    kids=[
+        vi.StringFileInfo([
+            # 0804 = 简体中文，04B0 = Unicode
+            vi.StringTable("080404B0", [
+                vi.StringStruct("FileDescription", "海克斯大乱斗助手"),
+                vi.StringStruct("FileVersion", VERSION),
+                vi.StringStruct("InternalName", "AramHexHelper"),
+                vi.StringStruct("OriginalFilename", "AramHexHelper.exe"),
+                vi.StringStruct("ProductName", PRODUCT_NAME),
+                vi.StringStruct("ProductVersion", VERSION),
+                vi.StringStruct("LegalCopyright", "Copyright (c) 2026 Hao. MIT License."),
+            ]),
+        ]),
+        vi.VarFileInfo([vi.VarStruct("Translation", [0x0804, 1200])]),
+    ],
+)
 
 # 老版本的 RapidOCR（1.2.x）把自己的目录加进 sys.path，再按 config.yaml 里的
 # module_name 动态导入 ch_ppocr_v3_det 这类顶层模块，PyInstaller 分析不到，要手动加上。
@@ -86,6 +114,7 @@ exe = EXE(
     exclude_binaries=True,
     name="AramHexHelper",
     icon=os.path.join(SRC, "aram_helper", "assets", "icon.png"),
+    version=version_info,
     console=False,   # 窗口程序，不弹黑色命令行
     upx=False,       # 压缩壳容易被杀毒软件误报
     uac_admin=False,  # 不需要管理员权限
