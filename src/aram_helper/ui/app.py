@@ -217,9 +217,7 @@ class HelperApp(QObject):
         self.main.synergy_option_changed.connect(self.set_show_synergy)
         self.main.quit_requested.connect(self.quit)
         self.main.uninstall_requested.connect(self.uninstall)
-        self.tier.quit_requested.connect(self.quit)
         self.tier.hide_requested.connect(self.dismiss_tier)
-        self.tier.open_main_requested.connect(self.main.show_normal)
         # 快捷方式：测试里换成指向临时文件夹的
         self.shortcuts = shortcuts.Shortcuts.for_this_app()
         self.main.shortcut_toggled.connect(self.set_shortcut)

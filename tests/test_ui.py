@@ -605,6 +605,55 @@ def test_dragging_the_chip_moves_it_without_expanding(qapp, window, guide):
     assert window.pos() == start + QPoint(0, 40)
 
 
+def test_right_click_on_small_window_does_nothing(qapp, window, guide):
+    """游戏里右键是走路，误点到小窗上不能弹出菜单，也不能把它缩小、展开或挪走。"""
+    from PySide6.QtCore import QPoint, Qt, QTimer
+    from PySide6.QtGui import QContextMenuEvent
+    from PySide6.QtTest import QTest
+
+    # 有菜单弹出来就记下并马上关掉（菜单的 exec 会一直等着，不关测试就卡住了）
+    menus = []
+
+    def close_popups():
+        popup = QtWidgets.QApplication.activePopupWidget()
+        if popup is not None:
+            menus.append(popup)
+            popup.close()
+
+    watcher = QTimer()
+    watcher.timeout.connect(close_popups)
+    watcher.start(20)
+
+    def right_click_everywhere():
+        targets = [window, window._panel, window._chip, window._title, window._detail,
+                   *window.findChildren(QtWidgets.QPushButton, "headerButton")]
+        for target in targets:
+            if not target.isVisible():
+                continue
+            pos = QPoint(3, 3)
+            QTest.mouseClick(target, Qt.MouseButton.RightButton, pos=pos)
+            event = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, pos, target.mapToGlobal(pos))
+            QtWidgets.QApplication.sendEvent(target, event)
+        QTest.qWait(60)
+        close_popups()
+
+    window.show_snapshot(in_game_with(guide))
+    window.move(400, 100)
+    window.show()
+    qapp.processEvents()
+    full = window.geometry()
+    right_click_everywhere()
+    assert not menus and QtWidgets.QApplication.activePopupWidget() is None
+    assert window.isVisible() and not window.collapsed and window.geometry() == full
+
+    window.collapse()
+    qapp.processEvents()
+    small = window.geometry()
+    right_click_everywhere()                       # 缩成小按钮时也一样，右键不会展开
+    watcher.stop()
+    assert not menus and window.collapsed and window.geometry() == small
+
+
 def test_expanded_window_stays_on_screen(qapp, window, guide):
     window.show_snapshot(in_game_with(guide))
     window.show()

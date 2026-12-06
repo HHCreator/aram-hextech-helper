@@ -5,7 +5,8 @@
 
 独立的小窗口，不嵌入、不改动客户端和游戏；可以拖动；点它不会抢走游戏的焦点。
 点 – 缩成一个小按钮（挡视线时用），点一下小按钮就展开回原样；
-点 × 关掉这一次（这次选人或这局游戏），右键菜单可以打开主窗口或退出。
+点 × 关掉这一次（这次选人或这局游戏）。
+右键点它什么都不做（游戏里右键是走路，误点到小窗上不能弹出东西）；打开主窗口、退出都在托盘菜单里。
 """
 
 from __future__ import annotations
@@ -14,8 +15,8 @@ import html
 from collections import Counter
 
 from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QAction, QGuiApplication, QMouseEvent
-from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QGuiApplication, QMouseEvent
+from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from aram_helper.data.models import ChampionBalance, OptionStat
 from aram_helper.game.champ_select import TierRow
@@ -255,9 +256,7 @@ def _row_widget(row: TierRow) -> QWidget:
 
 
 class TierWindow(QWidget):
-    quit_requested = Signal()
     hide_requested = Signal()
-    open_main_requested = Signal()
 
     def __init__(self) -> None:
         super().__init__(
@@ -271,6 +270,8 @@ class TierWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         # 弹出来时不抢客户端的焦点
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        # 不要右键菜单：游戏里右键走路时误点到小窗，不能弹出东西挡着
+        self.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
         self.setWindowTitle("海克斯大乱斗助手")
         self.setStyleSheet(STYLE)
         self._drag_from: QPoint | None = None
@@ -351,7 +352,7 @@ class TierWindow(QWidget):
         chip.setObjectName("chip")
         chip.setAttribute(Qt.WidgetAttribute.WA_Hover)   # 鼠标移上去变亮
         chip.setCursor(Qt.CursorShape.PointingHandCursor)
-        chip.setToolTip("点一下展开小窗（按住可以拖动，右键有更多选项）")
+        chip.setToolTip("点一下展开小窗（按住可以拖动）")
         row = QHBoxLayout(chip)
         row.setContentsMargins(7, 4, 9, 4)
         row.setSpacing(5)
@@ -484,7 +485,7 @@ class TierWindow(QWidget):
         self._fit()
         self.move(area.right() - self.width() - 24, area.top() + 120)
 
-    # ---- 拖动和右键菜单 --------------------------------------------------
+    # ---- 拖动（只认左键，右键什么都不做） ----------------------------------
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -508,15 +509,3 @@ class TierWindow(QWidget):
         if clicked and self._collapsed:
             self.expand()
         super().mouseReleaseEvent(event)
-
-    def contextMenuEvent(self, event) -> None:
-        menu = QMenu(self)
-        items = [("展开小窗", self.expand) if self._collapsed else ("最小化", self.collapse),
-                 ("打开主窗口", self.open_main_requested.emit),
-                 ("关掉小窗", self.hide_requested.emit),
-                 ("退出", self.quit_requested.emit)]
-        for text, slot in items:
-            action = QAction(text, menu)
-            action.triggered.connect(slot)
-            menu.addAction(action)
-        menu.exec(event.globalPos())
