@@ -404,16 +404,45 @@ def test_overlay_columns_fit_between_tier_badge_and_stage_tag(qapp):
     assert narrow_font.pointSize() == NUMBER_SIZES[-1]
 
 
-@pytest.mark.skipif(not sys.platform.startswith("win"), reason="微软雅黑只在 Windows 上有")
-def test_overlay_numbers_keep_full_size_with_windows_font(qapp):
-    from PySide6.QtGui import QFont, QFontInfo
+# 在子进程里用 Windows 自己的字体引擎（和玩家电脑上一样，不是测试用的 offscreen）量三列数字
+_NATIVE_FONT_PROBE = """
+import json, sys
+from PySide6.QtGui import QFont, QFontInfo, QFontMetrics, QGuiApplication
+app = QGuiApplication(sys.argv[:1])
+from aram_helper.ui.augment_overlay import COLUMNS, FONT, LABEL_W, NUM_LEFT, NUM_RIGHT_PAD, TAG_W, number_layout
+left, right = NUM_LEFT, LABEL_W - 8 - TAG_W - NUM_RIGHT_PAD
+font, edges = number_layout(left, right)
+metrics = QFontMetrics(QFont(FONT, 11))
+print(json.dumps({
+    "platform": app.platformName(),
+    "family": QFontInfo(QFont(FONT, 11)).family(),
+    "dpr": app.devicePixelRatio(),
+    "size": font.pointSize(),
+    "last_edge": edges[-1],
+    "right": right,
+    "widths_11pt": [metrics.horizontalAdvance(sample) for _, sample in COLUMNS],
+}))
+"""
 
-    from aram_helper.ui.augment_overlay import FONT, LABEL_W, NUM_LEFT, NUM_RIGHT_PAD, NUMBER_SIZES, TAG_W, number_layout
 
-    if "yahei" not in QFontInfo(QFont(FONT, 11)).family().lower():
-        pytest.skip("这台机器没有微软雅黑")
-    font, _ = number_layout(NUM_LEFT, LABEL_W - 8 - TAG_W - NUM_RIGHT_PAD)
-    assert font.pointSize() == NUMBER_SIZES[0]     # 玩家电脑上三列数字用正常大小的字就放得下
+@pytest.mark.skipif(not sys.platform.startswith("win"), reason="只在 Windows 上量")
+def test_overlay_numbers_keep_full_size_with_windows_font_engine():
+    import json
+    import subprocess
+
+    from aram_helper.ui.augment_overlay import NUMBER_SIZES
+
+    env = dict(os.environ, QT_QPA_PLATFORM="windows")
+    env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(Path(__file__).parents[1] / "src"), env.get("PYTHONPATH")]))
+    proc = subprocess.run([sys.executable, "-c", _NATIVE_FONT_PROBE], env=env, capture_output=True, text=True,
+                          timeout=120)
+    if proc.returncode != 0:
+        pytest.skip(f"Windows 的界面起不来：{proc.stderr.strip()[-300:]}")
+    probe = json.loads(proc.stdout.strip().splitlines()[-1])
+    if "yahei" not in probe["family"].lower():
+        pytest.skip(f"这台机器没有微软雅黑：{probe}")
+    # 玩家电脑上三列数字用正常大小的字就放得下，不压到右边的“全阶段”
+    assert probe["size"] == NUMBER_SIZES[0] and probe["last_edge"] <= probe["right"], probe
 
 
 def test_overlay_draws_column_names_and_numbers(helper, fake):

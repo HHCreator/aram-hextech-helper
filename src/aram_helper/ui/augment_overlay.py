@@ -30,7 +30,8 @@ from aram_helper.game.augment_watcher import AugmentSnapshot, CardView
 from aram_helper.ui.tier_window import TIER_COLORS
 
 FONT = "Microsoft YaHei UI"
-LABEL_W = 252
+# 标签宽度：100% 缩放时 Windows 按整像素量字宽，比别的情况宽一些，这样 11 号字的三列数字也放得下
+LABEL_W = 264
 ROW_H = 24
 PAD = 6
 GAP = 10
