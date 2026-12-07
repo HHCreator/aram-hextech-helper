@@ -203,7 +203,11 @@ jobs:
             notes_args=(--generate-notes --notes-file footer.md)
           fi
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # 已经发布过（把标签挪到新的提交上重新发布）：换掉 zip，发布说明也换成新的
             gh release upload "$GITHUB_REF_NAME" "$zip" --clobber --repo "$GITHUB_REPOSITORY"
+            if [ -f "$notes" ]; then
+              gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+            fi
           else
             gh release create "$GITHUB_REF_NAME" "$zip" --repo "$GITHUB_REPOSITORY" \
               --title "海克斯大乱斗助手 $GITHUB_REF_NAME" "${notes_args[@]}"
