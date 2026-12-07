@@ -1,7 +1,8 @@
 """盖在游戏画面上的透明悬浮层：在每张海克斯卡的标题上方显示评级。
 
-每个标签两行：上面是全阶段数据，下面是这一次选择（阶段 1~4）的数据。每行是 tier、
-你这个英雄拿这张卡的胜率、和你这个英雄平均胜率的差距；★ 是几张里全阶段胜率最高的。
+每个标签最上面一行小字是列名，下面两行：上面是全阶段数据，下面是这一次选择（阶段 1~4）的数据。
+每行是 tier、你这个英雄拿这张卡的胜率、选取率、收益率（比你这个英雄的平均胜率高多少，
+和 ARAMKit 网站上的一样，绿色高于平均，红色低于平均）；★ 是几张里全阶段胜率最高的。
 推算出有卡、但没认出来的位置，显示一个灰色的“这张没认出来”，免得以为只有这几张。
 
 下面再加最多三行联动（可以在主窗口关掉），没有就不占地方：
@@ -29,12 +30,25 @@ from aram_helper.game.augment_watcher import AugmentSnapshot, CardView
 from aram_helper.ui.tier_window import TIER_COLORS
 
 FONT = "Microsoft YaHei UI"
-LABEL_W = 252
+# 标签宽度：100% 缩放时 Windows 按整像素量字宽，比别的情况宽一些，这样 11 号字的三列数字也放得下
+LABEL_W = 264
 ROW_H = 24
 PAD = 6
 GAP = 10
+# 最上面列名（胜率 / 选取率 / 收益率）那一行的高度
+HEAD_H = 16
 # 每行右边“全阶段 / 阶段 2”小字占的宽度
 TAG_W = 40
+# tier 方块右边的文字从哪开始（方块在 6~34）
+TEXT_LEFT = 42
+# 三列数字占的范围：从方块右边到右边小字前（每列前面还会自动留空，见 column_edges）
+NUM_LEFT = 36
+NUM_RIGHT_PAD = 6
+MIN_COL_GAP = 4
+# 数字的字号：先用 11 号，放不下再用小的
+NUMBER_SIZES = (11, 10, 9)
+# 三列的列名，和每列最宽时的数字（用来算每列要多宽）
+COLUMNS = (("胜率", "88.8%"), ("选取率", "88.8%"), ("收益率", "+88.8%"))
 # 窗口比标签外框多留的边（描边有 2 像素宽）
 MARGIN = 3
 # 联动每行的高度、和上面评级之间的间隔、左边“已有 / 装备 / 海克斯”小字占的宽度
@@ -44,6 +58,7 @@ SYN_TAG_W = 40
 # 一行里两个联动之间的空隙
 SYN_SPACING = 10
 GOOD, BAD = "#3ec28f", "#ff6b6b"
+WHITE, LIGHT, GREY = "#e8ebf2", "#c3c9d6", "#9aa3b5"
 
 
 def has_stage_rows(snap: AugmentSnapshot) -> bool:
@@ -60,7 +75,7 @@ def synergy_rows(synergy: CardSynergy | None) -> list[tuple[str, tuple[Synergy, 
 
 def label_height(snap: AugmentSnapshot, card: CardView | None = None, show_synergy: bool = False) -> float:
     rows = 2 if has_stage_rows(snap) else 1
-    height = PAD * 2 + ROW_H * rows + 2 * (rows - 1)
+    height = PAD * 2 + HEAD_H + ROW_H * rows + 2 * (rows - 1)
     extra = len(synergy_rows(card.synergy)) if (show_synergy and card is not None) else 0
     if extra:
         height += SYN_GAP + SYN_ROW_H * extra
@@ -99,6 +114,59 @@ def _shown_part(snap: AugmentSnapshot) -> tuple:
 
 def synergy_text(s: Synergy) -> str:
     return f"{s.value * 100:+.1f}%"
+
+
+def pct_text(value: float | None) -> str:
+    return "-" if value is None else f"{value * 100:.1f}%"
+
+
+def gain_text(value: float) -> str:
+    return f"{value * 100:+.1f}%"
+
+
+def row_cells(r: AugmentRating) -> tuple[tuple[str, str, bool], ...]:
+    """一行里胜率、选取率、收益率三列要写的字：（文字，颜色，是不是小字）。
+
+    收益率和 ARAMKit 网站上的一样，是这张卡的胜率减这个英雄的平均胜率。通用数据是全英雄的胜率，
+    减这个英雄的平均胜率没有意义，那一列写“通用数据”；样本太少时写“样本少”。这两种情况数字用灰色，只做参考。
+    """
+    plain = r.source == "champion" and not r.low_sample
+    win = (pct_text(r.win_rate), WHITE if plain else GREY, False)
+    pick = (pct_text(r.pick_rate), LIGHT if plain else GREY, False)
+    gain = r.gain
+    if r.source == "global":
+        last = ("通用数据", GREY, True)
+    elif r.low_sample:
+        last = ("样本少", GREY, True)
+    elif gain is None:
+        last = ("-", GREY, False)
+    else:
+        last = (gain_text(gain), GOOD if gain >= 0 else BAD, False)   # 高于该英雄平均胜率是绿色，低是红色
+    return win, pick, last
+
+
+def column_edges(metrics: QFontMetrics, left: float, right: float) -> list[float]:
+    """胜率、选取率、收益率三列数字的右边缘（数字靠右对齐，小数点上下对齐）。
+
+    三列按最宽的数字排，剩下的空平均分到各列前面（至少留 MIN_COL_GAP）。
+    """
+    widths = [metrics.horizontalAdvance(sample) for _, sample in COLUMNS]
+    gap = max(MIN_COL_GAP, (right - left - sum(widths)) / len(widths))
+    edges, x = [], left
+    for w in widths:
+        x += gap + w
+        edges.append(x)
+    return edges
+
+
+def number_layout(left: float, right: float) -> tuple[QFont, list[float]]:
+    """数字用的字体和三列的右边缘。11 号字放不下时（系统字体比微软雅黑宽）换小一号。"""
+    for size in NUMBER_SIZES:
+        font = QFont(FONT, size)
+        edges = column_edges(QFontMetrics(font), left, right)
+        if edges[-1] <= right:
+            break
+    return font, edges
 
 
 def _best_index(cards: tuple[CardView, ...]) -> int | None:
@@ -199,8 +267,11 @@ class AugmentOverlay(QWidget):
         p.drawPath(path)
 
         two_rows = has_stage_rows(self._snap)
-        row = QRectF(rect.left(), rect.top() + PAD, rect.width(), ROW_H)
-        self._paint_row(p, row, card.rating, "全阶段" if two_rows else "", is_best)
+        layout = number_layout(rect.left() + NUM_LEFT, rect.right() - 8 - TAG_W - NUM_RIGHT_PAD)
+        head = QRectF(rect.left(), rect.top() + PAD, rect.width(), HEAD_H)
+        self._paint_head(p, head, layout[1], is_best)
+        row = QRectF(rect.left(), head.bottom(), rect.width(), ROW_H)
+        self._paint_row(p, row, card.rating, "全阶段" if two_rows else "", layout)
         if two_rows:
             row = row.translated(0, ROW_H + 2)
             stage = f"阶段 {self._snap.stage}" if self._snap.stage else "本阶段"
@@ -209,7 +280,7 @@ class AugmentOverlay(QWidget):
                 p.setFont(QFont(FONT, 10))
                 p.drawText(row.adjusted(40, 0, -8, 0), Qt.AlignmentFlag.AlignVCenter, f"{stage}：暂无数据")
             else:
-                self._paint_row(p, row, card.stage_rating, stage, False)
+                self._paint_row(p, row, card.stage_rating, stage, layout)
         if self.show_synergy:
             self._paint_synergy(p, QRectF(rect.left(), row.bottom() + SYN_GAP, rect.width(), SYN_ROW_H), card)
 
@@ -245,7 +316,21 @@ class AugmentOverlay(QWidget):
                 x += value_w + SYN_SPACING
             row = row.translated(0, SYN_ROW_H)
 
-    def _paint_row(self, p: QPainter, row: QRectF, r: AugmentRating, tag: str, star: bool) -> None:
+    def _paint_head(self, p: QPainter, head: QRectF, edges: list[float], star: bool) -> None:
+        """列名：胜率、选取率、收益率，对齐下面的数字；★ 放在右上角。"""
+        p.setFont(QFont(FONT, 9))
+        p.setPen(QColor("#8a93a6"))
+        right = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight
+        for (name, _), edge in zip(COLUMNS, edges):
+            p.drawText(QRectF(edge - 60, head.top(), 60, head.height()), right, name)
+        if star:
+            p.setPen(QColor("#ffd166"))
+            p.setFont(QFont(FONT, 10))
+            p.drawText(head.adjusted(0, 0, -8, 0), right, "★")
+
+    def _paint_row(
+        self, p: QPainter, row: QRectF, r: AugmentRating, tag: str, layout: tuple[QFont, list[float]]
+    ) -> None:
         # tier 方块
         badge = QRectF(row.left() + 6, row.top() + 1, 28, row.height() - 2)
         color = QColor(TIER_COLORS.get(r.tier, "#5a6275"))
@@ -258,36 +343,20 @@ class AugmentOverlay(QWidget):
         p.setFont(QFont(FONT, 11, QFont.Weight.Bold))
         p.drawText(badge, Qt.AlignmentFlag.AlignCenter, r.tier or "?")
 
-        text = row.adjusted(42, 0, -8, 0)
         left = Qt.AlignmentFlag.AlignVCenter
         right = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight
         if tag:
             p.setPen(QColor("#8a93a6"))
             p.setFont(QFont(FONT, 9))
-            p.drawText(text, right, tag)
-            text = text.adjusted(0, 0, -TAG_W, 0)
-        p.setFont(QFont(FONT, 11))
+            p.drawText(row.adjusted(0, 0, -8, 0), right, tag)
+        number_font, edges = layout
         if r.source == "none":
-            p.setPen(QColor("#9aa3b5"))
-            p.drawText(text, left, "暂无数据")
+            p.setPen(QColor(GREY))
+            p.setFont(number_font)
+            p.drawText(row.adjusted(TEXT_LEFT, 0, 0, 0), left, "暂无数据")
             return
-        rate = f"{r.win_rate * 100:.1f}%" if r.win_rate is not None else "-"
-        if r.source == "global":
-            p.setPen(QColor("#9aa3b5"))
-            p.drawText(text, left, f"{rate}  通用数据")
-            return
-        p.setPen(QColor("#e8ebf2"))
-        p.drawText(text, left, rate)
-        if star:
-            p.setPen(QColor("#ffd166"))
-            p.drawText(text, right, "★")
-            text = text.adjusted(0, 0, -18, 0)
-        if r.low_sample:
-            p.setPen(QColor("#9aa3b5"))
-            p.drawText(text, right, "样本少")
-            return
-        delta = r.win_rate_delta
-        if delta is not None:
-            # 和该英雄平均胜率比：高于平均是绿色，低于是红色
-            p.setPen(QColor("#3ec28f") if delta >= 0 else QColor("#ff6b6b"))
-            p.drawText(text, right, f"{delta * 100:+.1f}%")
+        small = QFont(FONT, 9)
+        for (text, color, is_small), edge in zip(row_cells(r), edges):
+            p.setPen(QColor(color))
+            p.setFont(small if is_small else number_font)
+            p.drawText(QRectF(edge - 80, row.top(), 80, row.height()), right, text)
