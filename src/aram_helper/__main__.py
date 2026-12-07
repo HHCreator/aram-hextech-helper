@@ -22,9 +22,14 @@ import os
 import sys
 import time
 
-from aram_helper.data import AramKitClient, AramKitError, AugmentIndex
-from aram_helper.data.aramkit import DATA_ORIGINS, host_of
-from aram_helper.data.models import ChampionInfo
+# numpy 和 OpenCV 自带的数学库（OpenBLAS）一导入就按 CPU 核数各开一组线程，算完还会空转一会儿等下一个任务。
+# 文字识别用的是 onnxruntime 自己的线程（见 vision/ocr.py），这些线程用不上，只留一个。
+# 必须在导入 numpy 之前设置；只影响本程序自己。
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
+from aram_helper.data import AramKitClient, AramKitError, AugmentIndex  # noqa: E402
+from aram_helper.data.aramkit import DATA_ORIGINS, host_of  # noqa: E402
+from aram_helper.data.models import ChampionInfo  # noqa: E402
 
 
 def _pct(value: float | None) -> str:

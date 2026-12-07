@@ -34,6 +34,8 @@ LATIN_EXACT_ONLY_MAX_LEN = 4
 LATIN_MIN_SCORE = 0.75
 # 同一段文字在连续几帧里会反复出现，记住最近的匹配结果，省得每秒都重新算一遍相似度
 _MEMO_SIZE = 4096
+# 对局画面上的文字（玩家名、数字、提示）大多和哪个海克斯都不像：先用两个很便宜的上限（只看长度、
+# 只看用了哪些字）筛掉不可能比当前最好的还像的名称，只给剩下的算准确的相似度。结果和挨个算完全一样。
 
 
 def normalize_name(text: str) -> str:
@@ -80,6 +82,8 @@ class AugmentIndex:
         self._latin = [k for k in self._by_norm if is_latin(k)]
         self._other = [k for k in self._by_norm if not is_latin(k)]
         self._memo: dict[tuple[str, float], AugmentMatch | None] = {}
+        # 每个名称一个比较器：名称那一侧的预处理只做一次
+        self._matchers = {k: SequenceMatcher(None, "", k, autojunk=False) for k in self._by_norm}
 
     def _add(self, name: str, info: AugmentInfo) -> None:
         key = normalize_name(name)
@@ -128,7 +132,12 @@ class AugmentIndex:
             pool = self._other
         best: tuple[float, int, str] | None = None
         for norm in pool:
-            score = SequenceMatcher(None, key, norm, autojunk=False).ratio()
+            matcher = self._matchers[norm]
+            matcher.set_seq1(key)
+            floor = min_score if best is None else max(min_score, best[0])
+            if matcher.real_quick_ratio() < floor or matcher.quick_ratio() < floor:
+                continue   # 再像也比不过当前最好的（或者够不上门槛）
+            score = matcher.ratio()
             # 分数相同时，选长度更接近的名称
             tie = -abs(len(norm) - len(key))
             if best is None or (score, tie) > (best[0], best[1]):

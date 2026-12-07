@@ -119,3 +119,65 @@ def test_english_and_chinese_do_not_fuzzy_match_each_other(multi):
     # 中文 OCR 结果只和中文名比；英文只和英文名比
     assert multi.match("Get Excitd").augment.id == 1322
     assert multi.match("罪恶快感").augment.id in (1322, 3004)
+
+
+def test_shortcut_gives_the_same_answer_as_comparing_every_name():
+    """先用便宜的上限筛掉不可能的名称，结果要和挨个算相似度完全一样（中文和英文名称都试）。"""
+    import random
+    from difflib import SequenceMatcher
+
+    from aram_helper.data import augment_index as ai
+
+    catalog = {int(k): AugmentInfo(id=int(k), name=v["name"], rarity=v["rarity"], slug=v["slug"], icon=v["icon"])
+               for k, v in load("augments").items()}
+    english = [(v["name"], catalog[int(k)]) for k, v in load("augments_en-US").items() if int(k) in catalog]
+    index = AugmentIndex(catalog.values(), english)
+
+    def brute_force(text, min_score):
+        key = normalize_name(text)
+        if not key:
+            return None
+        if key in index._by_norm:
+            return index._resolve(key, text, 1.0)
+        if ai.is_latin(key):
+            if len(key) <= ai.LATIN_EXACT_ONLY_MAX_LEN:
+                return None
+            pool, min_score = index._latin, max(min_score, ai.LATIN_MIN_SCORE)
+        else:
+            if len(key) <= ai.EXACT_ONLY_MAX_LEN:
+                return None
+            pool = index._other
+        best = None
+        for norm in pool:
+            score = SequenceMatcher(None, key, norm, autojunk=False).ratio()
+            tie = -abs(len(norm) - len(key))
+            if best is None or (score, tie) > (best[0], best[1]):
+                best = (score, tie, norm)
+        if best is None or best[0] < min_score:
+            return None
+        return index._resolve(best[2], text, round(best[0], 3))
+
+    rng = random.Random(5)
+    names = [name for name, _ in english] + [info.name for info in catalog.values()]
+    alphabet = "".join(dict.fromkeys("".join(names))) + " !："
+    queries = []
+    for _ in range(600):
+        text = list(rng.choice(names))
+        for _ in range(rng.randint(0, 3)):   # OCR 常见的错：漏字、多字、错字
+            i = rng.randrange(len(text) + 1)
+            op = rng.random()
+            if op < 0.3 and len(text) > 1:
+                text.pop(min(i, len(text) - 1))
+            elif op < 0.6:
+                text.insert(i, rng.choice(alphabet))
+            else:
+                text[min(i, len(text) - 1)] = rng.choice(alphabet)
+        queries.append("".join(text))
+    queries += ["Killing Spree", "PlayerOne", "12345", "金币 +25", "第一滴血", "Reroll", "Bouncing Bee"]
+    for text in queries:
+        for min_score in (0.6, 0.75):
+            expected, got = brute_force(text, min_score), index._match(text, min_score)
+            assert (expected is None) == (got is None), text
+            if expected is not None:
+                assert (got.augment.id, got.score, got.candidates) == (
+                    expected.augment.id, expected.score, expected.candidates), text

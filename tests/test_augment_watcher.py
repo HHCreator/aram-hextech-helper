@@ -9,8 +9,11 @@ from aram_helper.game.augment_watcher import (
     HOLD_S,
     IDLE_OCR_S,
     ITEMS_REFRESH_S,
+    LEVEL_POLL_S,
     LIVE_RETRY_S,
     MISSING_RESCAN_S,
+    OFF_NOTE,
+    QUIET_OCR_S,
     REFRESH_S,
     RESUME_S,
     AugmentSnapshot,
@@ -754,3 +757,142 @@ def test_background_synergy_runs_on_a_daemon_thread():
     with pytest.raises(ZeroDivisionError):
         failing.result(timeout=2)
     assert isinstance(AugmentWatcher(None)._executor, DaemonExecutor)   # 默认就用它
+
+
+# ---- 没有可选的海克斯时少识别；不用时放掉引擎 -------------------------------------
+
+
+def run_for(watcher, state, seconds, step=0.25):
+    """按 0.25 秒一次的节奏轮询一段时间。"""
+    for _ in range(round(seconds / step)):
+        watcher.poll(157)
+        state["now"] += step
+
+
+def picked_first_augment(env):
+    """开局那次选完了，过了一会儿（3 级，下一次要到 7 级）。"""
+    state, engine, grabber, build = env
+    watcher = build()
+    state["live"].level = 3
+    show(watcher, state, engine, grabber, three_cards(), (90, 80, 120))
+    close_screen(watcher, state, engine, grabber)
+    state["now"] += RESUME_S
+    return watcher
+
+
+def test_recognition_slows_down_until_the_next_pick_is_earned(env):
+    state, engine, grabber, build = env
+    watcher = picked_first_augment(env)
+    calls, level_calls = engine.calls, state["live"].level_calls
+    run_for(watcher, state, 2 * QUIET_OCR_S)
+    assert engine.calls - calls == 2                     # 每 5 秒才识别一次（以防万一）
+    asked = state["live"].level_calls - level_calls
+    assert 1 <= asked <= 2 * QUIET_OCR_S / LEVEL_POLL_S  # 隔几秒问一次等级，不是每次都问
+    state["live"].level = 7                              # 升到 7 级：又能选了
+    calls = engine.calls
+    run_for(watcher, state, LEVEL_POLL_S + 3 * IDLE_OCR_S)
+    assert engine.calls - calls >= 3                     # 恢复每秒识别
+
+
+def test_screen_reopened_during_the_quiet_time_is_still_found(env):
+    state, engine, grabber, build = env
+    watcher = picked_first_augment(env)
+    run_for(watcher, state, QUIET_OCR_S)
+    engine.lines = three_cards()                         # 比如点了隐藏，过了很久又打开
+    grabber.color = (90, 80, 120)
+    waited = 0.0
+    while not watcher.poll(157).visible:
+        state["now"] += 0.25
+        waited += 0.25
+        assert waited <= QUIET_OCR_S
+    assert watcher.poll(157).stage == 1                  # 还是第一次选择（等级不够第二次）
+
+
+def test_full_speed_right_after_the_screen_closes(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    state["live"].level = 3
+    show(watcher, state, engine, grabber, three_cards(), (90, 80, 120))
+    close_screen(watcher, state, engine, grabber)        # 可能只是按了 Tab，马上还会出现
+    calls = engine.calls
+    run_for(watcher, state, 4 * IDLE_OCR_S)
+    assert engine.calls - calls >= 3
+
+
+def test_full_speed_when_the_level_is_unknown(env):
+    state, engine, grabber, build = env
+    watcher = picked_first_augment(env)
+    state["live"].level = None                            # 问不到等级：拿不准，照常每秒识别
+    state["now"] += LEVEL_POLL_S
+    calls = engine.calls
+    run_for(watcher, state, 4 * IDLE_OCR_S)
+    assert engine.calls - calls >= 3
+
+
+def test_full_speed_before_the_first_pick_screen(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    state["live"].level = 3
+    run_for(watcher, state, 4 * IDLE_OCR_S)               # 开局（或者程序是对局中途打开的）
+    assert engine.calls >= 4 and state["live"].level_calls == 0
+
+
+class ClosableEngine(FakeEngine):
+    def __init__(self):
+        super().__init__()
+        self.closed = 0
+
+    def close(self):
+        self.closed += 1
+
+
+def test_engine_is_released_after_the_game_and_loaded_again_next_game(env):
+    state, engine, grabber, build = env
+    made = []
+
+    def make():
+        made.append(ClosableEngine())
+        made[-1].lines = three_cards()
+        return made[-1]
+
+    watcher = build(make_engine=make)
+    assert watcher.poll(157).visible and len(made) == 1
+    watcher.reset()                                       # 离开对局：放掉引擎（几十 MB）
+    watcher.reset()
+    assert made[0].closed == 1 and len(made) == 1         # 不在对局时不加载
+    assert watcher.poll(157).visible and len(made) == 2   # 下一局再加载
+
+
+def test_ratings_turned_off_do_not_capture_or_load_the_engine(env):
+    state, engine, grabber, build = env
+    made = []
+    watcher = build(make_engine=lambda: made.append(1) or engine)
+    snap = watcher.standby(157)
+    assert snap.note == OFF_NOTE and not snap.visible and snap.champion_id == 157 and snap.champion_name == "亚索"
+    assert grabber.grabbed == [] and made == [] and engine.calls == 0
+    # 程序是对局中途打开的：还是要知道自己的英雄（出装小窗要用）
+    assert watcher.standby(0).champion_id == 157 and state["live"].calls == 1
+
+
+def test_turning_ratings_back_on_mid_game_counts_picks_by_level(env):
+    state, engine, grabber, build = env
+    watcher = build()
+    state["live"].level = 3
+    assert show(watcher, state, engine, grabber, three_cards(), (90, 80, 120)).stage == 1
+    watcher.standby(157)                                  # 关掉了一阵子，中间错过了第二次选择
+    state["live"].level = 12
+    assert show(watcher, state, engine, grabber, other_cards(), (200, 180, 90)).stage == 3
+
+
+def test_synergy_turned_off_skips_the_work(env, fake):
+    state, engine, grabber, build = env
+    state["live"].items = [123430]
+    watcher = build()
+    engine.lines = three_cards()
+    snap = watcher.poll(157, synergy=False)
+    assert snap.visible and not snap.synergy_pending and all(card.synergy is None for card in snap.cards)
+    assert state["live"].item_calls == 0                  # 不问身上的装备
+    assert not any("/augment-details/" in path for path in fake.requests)   # 不下载联动数据
+    state["now"] += REFRESH_S
+    snap = watcher.poll(157, synergy=True)                # 重新打开：下次重新识别时补上
+    assert snap.cards[0].synergy is not None

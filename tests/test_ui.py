@@ -384,11 +384,18 @@ class FakeAugments:
     def __init__(self):
         self.calls = 0
         self.resets = 0
+        self.standbys = 0
+        self.synergy = []
         self.result = AugmentSnapshot(note="还没看到海克斯")
 
-    def poll(self, champion, locale):
+    def poll(self, champion, locale, *, synergy=True):
         self.calls += 1
+        self.synergy.append(synergy)
         return self.result
+
+    def standby(self, champion):
+        self.standbys += 1
+        return AugmentSnapshot(champion_id=champion, note="已关闭")
 
     def reset(self):
         self.resets += 1
@@ -418,7 +425,7 @@ def test_worker_asks_client_once_a_second_and_only_reports_changes(qapp):
 
 
 def test_worker_resets_augments_outside_game(qapp):
-    from aram_helper.ui.app import PollWorker
+    from aram_helper.ui.app import IDLE_TICK_MS, PollWorker
 
     watcher, augments = FakeWatcher(LOBBY), FakeAugments()
     worker = PollWorker(watcher, augments, clock=lambda: 0.0)
@@ -427,13 +434,62 @@ def test_worker_resets_augments_outside_game(qapp):
     worker.tick()
     worker.tick()
     assert augments.calls == 0 and augments.resets == 2 and augs == []
+    assert worker.interval_ms == IDLE_TICK_MS          # 不在对局中：每秒醒一次就够了
+
+
+def test_worker_wakes_up_often_only_in_game(qapp):
+    from aram_helper.ui.app import IDLE_TICK_MS, TICK_MS, PollWorker
+
+    now = [0.0]
+    watcher = FakeWatcher(LOBBY)
+    worker = PollWorker(watcher, FakeAugments(), clock=lambda: now[0])
+    worker.tick()
+    assert worker.interval_ms == IDLE_TICK_MS
+    for _ in range(3):                                 # 定时器早到几十毫秒，也照样每次都问客户端
+        now[0] += IDLE_TICK_MS / 1000 - 0.05
+        worker.tick()
+    assert watcher.calls == 4
+    watcher.snap = IN_GAME
+    now[0] += 1.0
+    worker.tick()
+    assert worker.interval_ms == TICK_MS               # 对局中：0.25 秒看一眼海克斯卡片
+
+
+def test_worker_does_not_recognize_when_ratings_are_off(qapp):
+    from aram_helper.ui.app import IDLE_TICK_MS, TICK_MS, PollWorker
+
+    augments = FakeAugments()
+    worker = PollWorker(FakeWatcher(IN_GAME), augments, clock=lambda: 0.0)
+    augs = []
+    worker.augments.connect(augs.append)
+    worker.recognize = False
+    worker.tick()
+    assert augments.calls == 0 and augments.standbys == 1 and augs[-1].note == "已关闭"
+    assert worker.interval_ms == IDLE_TICK_MS
+    worker.recognize, worker.synergy = True, False
+    worker.tick()
+    assert augments.calls == 1 and augments.synergy == [False]   # 关掉联动：告诉识别那边不用算
+    assert worker.interval_ms == TICK_MS
+
+
+def test_main_window_switches_reach_the_worker(helper):
+    from aram_helper.ui.app import PollWorker
+
+    helper._worker = PollWorker(FakeWatcher(IN_GAME), FakeAugments(), clock=lambda: 0.0)
+    helper.set_show_overlay(False)
+    helper.set_show_synergy(False)
+    assert helper._worker.recognize is False and helper._worker.synergy is False
+    helper.set_show_overlay(True)
+    helper.set_show_synergy(True)
+    assert helper._worker.recognize is True and helper._worker.synergy is True
+    helper._worker = None
 
 
 def test_worker_survives_errors_and_logs_them_once(qapp, caplog):
     from aram_helper.ui.app import PollWorker
 
     class Broken(FakeAugments):
-        def poll(self, champion, locale):
+        def poll(self, champion, locale, *, synergy=True):
             raise RuntimeError("坏了")
 
     worker = PollWorker(FakeWatcher(IN_GAME), Broken(), clock=lambda: 0.0)
