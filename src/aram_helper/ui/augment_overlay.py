@@ -38,8 +38,10 @@ GAP = 10
 HEAD_H = 16
 # 每行右边“全阶段 / 阶段 2”小字占的宽度
 TAG_W = 40
-# 数字从标签左边多远开始（左边是 tier 方块），到右边小字前留多少空
-NUM_LEFT = 42
+# tier 方块右边的文字从哪开始（方块在 6~34）
+TEXT_LEFT = 42
+# 三列数字占的范围：从方块右边到右边小字前（每列前面还会自动留空，见 column_edges）
+NUM_LEFT = 36
 NUM_RIGHT_PAD = 6
 MIN_COL_GAP = 4
 # 数字的字号：先用 11 号，放不下再用小的
@@ -350,7 +352,7 @@ class AugmentOverlay(QWidget):
         if r.source == "none":
             p.setPen(QColor(GREY))
             p.setFont(number_font)
-            p.drawText(row.adjusted(NUM_LEFT, 0, 0, 0), left, "暂无数据")
+            p.drawText(row.adjusted(TEXT_LEFT, 0, 0, 0), left, "暂无数据")
             return
         small = QFont(FONT, 9)
         for (text, color, is_small), edge in zip(row_cells(r), edges):

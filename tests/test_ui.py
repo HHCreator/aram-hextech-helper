@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -21,7 +22,22 @@ LOBBY = Snapshot(True, "Lobby", "在房间里")
 
 @pytest.fixture(scope="module")
 def qapp():
-    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    _add_windows_fonts()
+    return app
+
+
+def _add_windows_fonts() -> None:
+    """Windows 上 Qt 的 offscreen 模式不读系统字体（只找 Qt 自己的 fonts 文件夹，PySide6 没带），
+    界面用的微软雅黑要手动加进去，量出来的字宽才和玩家电脑上一样。"""
+    if not sys.platform.startswith("win"):
+        return
+    from PySide6.QtGui import QFontDatabase
+
+    fonts = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
+    for name in ("msyh.ttc", "msyhbd.ttc", "segoeui.ttf"):
+        if (fonts / name).exists():
+            QFontDatabase.addApplicationFont(str(fonts / name))
 
 
 @pytest.fixture
@@ -370,10 +386,15 @@ def test_overlay_rows_show_win_pick_and_gain(fake):
 
 
 def test_overlay_columns_fit_between_tier_badge_and_stage_tag(qapp):
+    from PySide6.QtGui import QFont, QFontInfo
+
     from aram_helper.ui.augment_overlay import (
-        COLUMNS, LABEL_W, NUM_LEFT, NUM_RIGHT_PAD, NUMBER_SIZES, TAG_W, number_layout,
+        COLUMNS, FONT, LABEL_W, NUM_LEFT, NUM_RIGHT_PAD, NUMBER_SIZES, TAG_W, number_layout,
     )
 
+    if not QFontInfo(QFont(FONT, 11)).family():
+        # 没有字体时 Qt 把每个字都画成一样宽的方块，量出来的字宽没有意义
+        pytest.skip("Qt 在这台机器上找不到可用的字体")
     left, right = NUM_LEFT, LABEL_W - 8 - TAG_W - NUM_RIGHT_PAD
     font, edges = number_layout(left, right)
     assert len(edges) == len(COLUMNS) and edges == sorted(edges)
