@@ -295,3 +295,60 @@ def test_sends_the_matching_site_as_referer(fake):
     while len(seen) < 2 and time.monotonic() < deadline:
         time.sleep(0.01)
     assert seen == {CN_HOST: "https://aramkit.cn/", COM_HOST: "https://aramkit.com/"}
+
+
+# ---- 长时间开着：内存里的数据不越攒越多 ------------------------------------------
+
+
+def detail_paths(client):
+    return [path for path in client._memory if "/augment-details/" in path]
+
+
+def test_detail_files_kept_in_memory_are_capped(fake, monkeypatch):
+    from aram_helper.data import aramkit
+
+    monkeypatch.setitem(aramkit.CACHE_LIMITS, "/augment-details/", 2)
+    client = fake.client()
+    for augment_id in (3048, 1095, 1322):
+        assert client.augment_detail(augment_id) is not None
+    assert len(detail_paths(client)) == 2                  # 只留最近用过的两个
+    requests = len(fake.requests)
+    client.augment_detail(1322)
+    client.augment_detail(1095)
+    assert len(fake.requests) == requests                  # 还在内存里：不重新下载
+    assert client.augment_detail(3048) is not None         # 被挤掉的：用到时重新下载
+    assert len(fake.requests) == requests + 1
+    assert len(detail_paths(client)) == 2
+
+
+def test_default_caps_cover_a_pick_screen():
+    from aram_helper.data.aramkit import CACHE_LIMITS
+
+    # 一次选择最多 4 张卡 + 之前选过的 3 张，还要留出刷新的余地
+    assert CACHE_LIMITS["/augment-details/"] >= 16 and CACHE_LIMITS["/champion-details/"] >= 2
+
+
+def test_old_version_is_dropped_from_memory_when_data_updates(fake, caplog):
+    now = [1000.0]
+    client = fake.client(clock=lambda: now[0])
+    old = client.version()
+    client.champion_tiers()
+    client.augment_detail(3048)
+    names = client.champions()
+    assert client.champions() is names                     # 名称表只整理一次
+    # ARAMKit 发布了新数据：路径换了，内容一样
+    versions = fake.routes["/data/versions.json"]
+    new = dict(versions["versions"][0], dataPath="data/16.24-20261213-aaaaaaaaaaaa",
+               resourcePath="resources/16.24-bbbbbbbbbbbb", version="16.24")
+    fake.routes["/data/versions.json"] = {"latest": "16.24", "versions": [new, *versions["versions"]]}
+    for path, body in list(fake.routes.items()):
+        if path.startswith((f"/{old.data_path}/", f"/{old.resource_path}/")):
+            fake.routes[path.replace(old.data_path, new["dataPath"]).replace(old.resource_path, new["resourcePath"])] = body
+    now[0] += VERSIONS_TTL_S + 1
+    with caplog.at_level("INFO"):
+        assert client.champion_tiers()[0].champion.id == YASUO
+    assert client.version().version == "16.24"
+    assert not any(p.startswith((old.data_path, old.resource_path)) for p in client._memory)
+    assert all(not part.startswith((old.data_path, old.resource_path)) for key in client._derived for part in key[1:])
+    assert client.champions() is not names
+    assert any("旧版本" in r.getMessage() for r in caplog.records)

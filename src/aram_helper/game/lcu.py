@@ -10,6 +10,9 @@ LCU 是客户端在本机开的 HTTPS 服务（自签名证书），用户名固
    （WeGame 版的 lockfile 有时是 0 字节，靠这个兜底）
 5. LeagueClientUx.exe 的命令行（客户端以管理员身份运行时普通权限读不到，会跳过）
 
+客户端没开时，先看一眼进程列表（只看进程名）就返回，不去翻各个盘的安装目录：
+那要查几十个路径，碰到断开的网络盘还可能卡上好几秒。
+
 这里所有操作都是只读的：只读文件、只读注册表、只读进程信息，
 对客户端只发 GET 请求。不写文件，不需要管理员权限。
 """
@@ -120,6 +123,19 @@ def _client_processes() -> Iterator[Any]:
         name = (proc.info.get("name") or "").lower()
         if name in CLIENT_PROCESS_NAMES:
             yield proc
+
+
+def client_running() -> bool | None:
+    """有没有英雄联盟客户端的进程。看不了进程列表时返回 None（不知道）。只看进程名。"""
+    try:
+        import psutil
+    except ImportError:  # 非 Windows 开发环境
+        return None
+    try:
+        return any((proc.info.get("name") or "").lower() in CLIENT_PROCESS_NAMES
+                   for proc in psutil.process_iter(["name"]))
+    except Exception:
+        return None
 
 
 def _dirs_from_processes() -> list[Path]:
@@ -249,6 +265,9 @@ def find_credentials(extra_dirs: Iterable[Path] = ()) -> LcuCredentials | None:
         creds = _read_lockfile(Path(override))
         if creds:
             return creds
+
+    if client_running() is False:
+        return None   # 客户端没开（lockfile 只在客户端运行时有用）
 
     dirs = candidate_dirs(extra_dirs)
     for d in dirs:

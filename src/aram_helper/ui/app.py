@@ -4,7 +4,8 @@
 - 选人时自动弹出英雄强度小窗，对局中在海克斯卡片上叠加评级，评级下面是和装备、海克斯的联动（可以关掉）。
 - 小窗挡视线时可以最小化成一个小按钮，点一下展开；每次选人、每局开始时自动展开一次。
 - 后台线程每秒问一次客户端状态；对局中每 0.25 秒看一眼海克斯卡片的标题（只截一小条图对比，
-  很便宜），标题变了才做文字识别。结果有变化才通知界面，主线程只负责刷新界面。
+  很便宜），标题变了才做文字识别；没有可选的海克斯时只是偶尔识别一次（见 game/augment_watcher.py）。
+  不在对局中、或者关掉了海克斯评级时，每秒才醒一次。结果有变化才通知界面，主线程只负责刷新界面。
 - 程序以低优先级、效率模式运行，游戏要用 CPU 时先让游戏用。
 - 同一时间只运行一个：再次双击时，把已经在运行的那个主窗口叫出来。
 - 主窗口和托盘菜单里有“卸载…”：确认后交给卸载脚本，程序退出，脚本删掉程序文件（见 uninstall.py）。
@@ -40,8 +41,12 @@ logger = logging.getLogger(__name__)
 
 # 对局中多久看一眼海克斯卡片（选择界面打开时，刷新后多快能反应过来）
 TICK_MS = 250
+# 不在对局中（或者关掉了海克斯评级）时多久醒一次：只问客户端状态，没必要更快
+IDLE_TICK_MS = 1000
 # 客户端状态多久问一次
 LCU_POLL_S = 1.0
+# 定时器不是分毫不差（可能早几十毫秒），留点余量，免得每秒一次变成每两秒一次
+POLL_SLACK_S = 0.1
 APP_NAME = "海克斯大乱斗助手"
 
 
@@ -125,6 +130,10 @@ class PollWorker(QObject):
         self._aug: AugmentSnapshot | None = None
         self._errors: dict[str, str] = {}   # 每一类最近一次出的错
         self.aramkit: AramKitClient | None = None   # 数据客户端（诊断信息里要列出各数据地址的成败）
+        # 主窗口里的开关，由界面线程直接改：对局中识别海克斯、在评级下面算联动
+        self.recognize = True
+        self.synergy = True
+        self.interval_ms = TICK_MS   # 现在多久醒一次
 
     @Slot()
     def start(self) -> None:
@@ -135,7 +144,7 @@ class PollWorker(QObject):
             self._augments = self._augments or AugmentWatcher(self.aramkit)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.tick)
-        self._timer.start(TICK_MS)
+        self._timer.start(self.interval_ms)
         self.tick()
 
     def _report(self, what: str, exc: Exception | None) -> None:
@@ -150,7 +159,7 @@ class PollWorker(QObject):
     @Slot()
     def tick(self) -> None:
         now = self._clock()
-        if self._snap is None or now - self._snap_at >= LCU_POLL_S:
+        if self._snap is None or now - self._snap_at >= LCU_POLL_S - POLL_SLACK_S:
             self._snap_at = now
             try:
                 snap = self._watcher.poll()
@@ -167,11 +176,17 @@ class PollWorker(QObject):
                 self.snapshot.emit(snap)
 
         aug: AugmentSnapshot | None = None
+        in_game = self._snap.phase in IN_GAME_PHASES
+        recognize = self.recognize
         try:
-            if self._snap.phase in IN_GAME_PHASES:
-                aug = self._augments.poll(self._watcher.last_my_champion_id, self._watcher.locale)
+            if in_game and recognize:
+                aug = self._augments.poll(self._watcher.last_my_champion_id, self._watcher.locale,
+                                          synergy=self.synergy)
+            elif in_game:
+                # 关掉了海克斯评级：不截图、不识别，只在需要时查一下自己的英雄（出装小窗要用）
+                aug = self._augments.standby(self._watcher.last_my_champion_id)
             else:
-                self._augments.reset()
+                self._augments.reset()   # 离开对局：清掉这局的记录，放掉文字识别引擎
             self._report("海克斯识别出错", None)
         except Exception as exc:
             self._report("海克斯识别出错", exc)
@@ -179,6 +194,14 @@ class PollWorker(QObject):
         if aug != self._aug:
             self._aug = aug
             self.augments.emit(aug)
+        self._set_interval(TICK_MS if in_game and recognize else IDLE_TICK_MS)
+
+    def _set_interval(self, ms: int) -> None:
+        if ms == self.interval_ms:
+            return
+        self.interval_ms = ms
+        if self._timer is not None:
+            self._timer.setInterval(ms)
 
     @Slot()
     def stop(self) -> None:
@@ -336,12 +359,16 @@ class HelperApp(QObject):
         self._sync_options()
         if not value:
             self.overlay.show_snapshot(None)
+        if self._worker is not None:
+            self._worker.recognize = value   # 关掉后不再截图识别，省 CPU 和内存
 
     @Slot(bool)
     def set_show_synergy(self, value: bool) -> None:
         self.show_synergy = value
         self._sync_options()
         self.overlay.set_show_synergy(value)
+        if self._worker is not None:
+            self._worker.synergy = value     # 关掉后不再算联动、不下载联动数据
 
     @Slot()
     def dismiss_tier(self) -> None:
@@ -477,6 +504,7 @@ class HelperApp(QObject):
         """开始后台轮询。"""
         self._thread = QThread()
         self._worker = PollWorker()
+        self._worker.recognize, self._worker.synergy = self.show_overlay, self.show_synergy
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.start)
         self._worker.snapshot.connect(self.on_snapshot)

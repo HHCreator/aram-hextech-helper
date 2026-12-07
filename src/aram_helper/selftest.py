@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import gc
 import os
 import sys
 import time
@@ -66,6 +67,16 @@ def _checks(report: list[str]) -> None:
         except Exception as exc:  # 没有桌面的环境里截不到图，不算打包问题
             report.append(f"截图：失败（{exc}）")
 
+    import psutil
+
+    from aram_helper.vision.ocr import release_engine
+
+    process = psutil.Process()
+
+    def memory() -> str:
+        return f"{process.memory_info().rss / 2**20:.0f} MB"
+
+    before = memory()
     started = time.monotonic()
     engine = create_engine()
     report.append(f"文字识别引擎：{engine.name}，加载 {time.monotonic() - started:.1f} 秒")
@@ -77,6 +88,19 @@ def _checks(report: list[str]) -> None:
     report.append(f"识别测试图：{text!r}，{time.monotonic() - started:.2f} 秒")
     if "bouncing" not in text.lower():
         raise RuntimeError("文字识别没认出测试图里的英文")
+    loaded, threads = memory(), process.num_threads()
+    release_engine(engine)
+    del engine
+    gc.collect()
+    try:
+        import cv2
+
+        opencv = f"，OpenCV 用 {cv2.getNumThreads()} 个线程"
+    except ImportError:
+        opencv = ""
+    report.append(f"内存：加载文字识别前 {before}，识别后 {loaded}，放掉引擎后 {memory()}；"
+                  f"识别时共 {threads} 个线程（CPU {os.cpu_count()} 核，"
+                  f"OPENBLAS_NUM_THREADS={os.environ.get('OPENBLAS_NUM_THREADS', '未设置')}{opencv}）")
 
 
 def run() -> int:

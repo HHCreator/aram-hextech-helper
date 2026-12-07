@@ -1,7 +1,9 @@
 """对局中：截屏识别海克斯选择界面，并给每张卡打分。不依赖 Qt，方便测试。
 
-文字识别比较耗 CPU，所以控制节奏：
-- 没看到海克斯卡片时，最多每 IDLE_OCR_S 秒识别一次；
+文字识别比较耗 CPU（一次零点一到零点几秒），所以控制节奏：
+- 没看到海克斯卡片、这时又可能有选择界面（开局、刚升到 7/11/15 级还没选）时，最多每 IDLE_OCR_S 秒识别一次；
+- 这局见过的选择次数已经追上等级能拿到的次数时，要等升到下一个等级才会有新的选择界面：每隔几秒问一下等级，
+  识别只是每 QUIET_OCR_S 秒做一次（以防推算错了）。一局里大部分时间都是这种情况；
 - 卡片在屏幕上时，每次只截图对比几张卡的标题区域（很便宜），标题变了（刷新、选完关掉）
   才马上重新识别；没变就沿用上次的结果，最多 REFRESH_S 秒强制重新识别一次。
   某张卡正在刷新、暂时认不出时，继续盯着它的位置，等它的标题出来再马上识别。
@@ -20,6 +22,10 @@ ARAMKit 把它们叫“阶段 1~4”，同一个海克斯在不同阶段拿，�
   （点了卡界面就关了，鼠标多半还在那张卡上）。界面关掉后又出现同样的卡（比如按 Tab 挡住了一下）就不算选了；
   下一次选择界面出现时才记下来。程序在对局中途才打开时，前面几次选了什么不知道。
 - 联动数据要下载每张卡的海克斯详情（一个一两百 KB），放在后台线程里做，先显示评级，联动随后补上。
+  主窗口里关掉联动时不算、也不下载。
+
+离开对局（reset）或者主窗口里关掉海克斯评级（standby）时，放掉文字识别引擎和截图用的内存，
+要识别时再加载（下一局的载入画面期间就加载好了）。
 """
 
 from __future__ import annotations
@@ -50,8 +56,7 @@ from aram_helper.vision.augment_detector import (
     slot_title_box,
     unscale_lines,
 )
-from aram_helper.vision.ocr import OcrLine
-from aram_helper.vision.ocr import OcrEngine, OcrUnavailable, create_engine
+from aram_helper.vision.ocr import OcrEngine, OcrLine, OcrUnavailable, create_engine, release_engine
 from aram_helper.vision.screen import (
     GameWindow,
     Rect,
@@ -66,8 +71,13 @@ logger = logging.getLogger(__name__)
 # 一张卡都认不出时，继续显示上一次结果的时间（偶尔一帧没认出来时悬浮层不闪；
 # 选完海克斯、卡片消失后，悬浮层最多多停这么久）
 HOLD_S = 0.5
-# 没看到卡片时，两次识别至少隔这么久
+# 没看到卡片、这时又可能有选择界面时，两次识别至少隔这么久
 IDLE_OCR_S = 1.0
+# 这局见过的选择次数已经追上等级能拿到的次数（要等升级才有下一次）时，两次识别至少隔这么久。
+# 只是以防推算错了（比如选择界面点了隐藏，过了很久才重新打开）
+QUIET_OCR_S = 5.0
+# 这种时候隔这么久问一次游戏自己的等级，升到 7、11、15 级就马上恢复每秒识别
+LEVEL_POLL_S = 3.0
 # 认出的卡比这次选择界面见过的少（比如刷新动画还没放完）时，至少隔这么久再识别一次
 MISSING_RESCAN_S = 0.5
 # 卡片在屏幕上、标题也没变时，最多隔这么久强制重新识别一次
@@ -98,6 +108,8 @@ ITEMS_REFRESH_S = 2.0
 CARD_TOP, CARD_BOTTOM = 0.12, 0.88
 # 一张卡左右最多占游戏画面宽度的多少（从卡片中间算起，三张卡时大约是 0.1）
 CARD_HALF_WIDTH = 0.1
+# 主窗口里关掉了海克斯评级时显示的说明
+OFF_NOTE = "已关闭（主窗口里勾选“对局中在海克斯卡片上显示评级”后开始识别）"
 
 
 class DaemonExecutor:
@@ -237,6 +249,10 @@ class AugmentWatcher:
         self._index_key: tuple[str, tuple[str, ...]] = ("", ())
         self._live_champion = 0
         self._live_tried_at = float("-inf")
+        self._level_value: int | None = None             # 最近一次问到的等级
+        self._level_at = float("-inf")
+        self._level_error = ""
+        self._synergy_on = True                          # 要不要算联动（主窗口里可以关掉）
         self._last: AugmentSnapshot | None = None      # 正在显示的卡片
         self._last_at = float("-inf")                    # 上次认出卡片的时间
         self._last_ocr_at = float("-inf")
@@ -325,13 +341,32 @@ class AugmentWatcher:
         return self._live_champion
 
     def _level(self) -> int | None:
+        """向游戏问自己现在的等级（顺便记下来），问不到返回 None。"""
         try:
             if self._live is None:
                 self._live = self._make_live_client()
-            return self._live.active_level()
+            level = self._live.active_level()
+            self._level_error = ""
         except Exception as exc:  # 查不到等级不影响识别
-            logger.info("查询等级失败：%s", exc)
-            return None
+            if str(exc) != self._level_error:   # 同样的错误只记一次
+                logger.info("查询等级失败：%s", exc)
+                self._level_error = str(exc)
+            level = None
+        self._level_value, self._level_at = level, self._clock()
+        return level
+
+    def _pick_possible(self, now: float) -> bool:
+        """现在画面上可能出现海克斯选择界面吗。拿不准时都当作可能。
+
+        选择界面只在开局和升到 7、11、15 级以后出现（还要等阵亡或者回到泉水才弹出来）。
+        这局见过的选择次数已经追上等级能拿到的次数时，要等升到下一个等级才会有新的选择界面。
+        """
+        if not self._seen_screen or self._screen_ids:   # 开局那次还没出现，或者程序是对局中途才打开的
+            return True
+        if now - self._prev_screen_end < RESUME_S:      # 刚关掉：可能只是按 Tab 或点了隐藏，马上还会出现
+            return True
+        level = self._level_value if now - self._level_at < LEVEL_POLL_S else self._level()
+        return level is None or earned_stages(level) > self._screen_stage
 
     def _stage_for(self, ids: frozenset[int], now: float) -> int:
         """这次认出的卡属于这局第几次选择。上一次选完了的话，顺便记下上一次选了哪张。"""
@@ -432,7 +467,7 @@ class AugmentWatcher:
 
     def _with_synergy(self, snap: AugmentSnapshot) -> AugmentSnapshot:
         """联动在后台算好了就补到正在显示的结果里。"""
-        if not snap.synergy_pending or self._syn_key is None:
+        if not snap.synergy_pending or self._syn_key is None or not self._synergy_on:
             return snap
         champion, ids, _, _, stage = self._syn_key
         if snap.champion_id != champion or tuple(c.rating.augment.id for c in snap.cards) != ids:
@@ -447,7 +482,9 @@ class AugmentWatcher:
 
     # ---- 每次轮询 -------------------------------------------------------
 
-    def poll(self, champion_hint: int = 0, locale: str = "") -> AugmentSnapshot:
+    def poll(self, champion_hint: int = 0, locale: str = "", *, synergy: bool = True) -> AugmentSnapshot:
+        """对局中每次轮询调用。synergy=False（主窗口里关掉了联动）时不算联动、不下载联动数据。"""
+        self._synergy_on = synergy
         snap = self._poll(champion_hint, locale)
         if snap.note != self._last_note:
             if snap.note:
@@ -458,6 +495,23 @@ class AugmentWatcher:
             logger.info("认出海克斯：%s", "、".join(c.rating.augment.name for c in snap.cards))
         self._last_logged_cards = ids
         return snap
+
+    def standby(self, champion_hint: int = 0) -> AugmentSnapshot:
+        """主窗口里关掉了海克斯评级：不截图、不识别，文字识别引擎也放掉。
+
+        只在需要时向游戏查一下自己的英雄（程序在对局中途才打开时，出装小窗要用）。
+        之后重新打开时，按程序在对局中途才打开处理（第几次选择按等级推算）。
+        """
+        self._forget_screens()
+        self._release()
+        champion = champion_hint
+        if not champion:
+            try:
+                champion = self._champion(0)
+            except AramKitError:
+                champion = 0
+        return AugmentSnapshot(champion_id=champion, champion_name=self._champion_name(champion) if champion else "",
+                               note=OFF_NOTE)
 
     def _champion_name(self, champion_id: int) -> str:
         try:
@@ -493,8 +547,9 @@ class AugmentWatcher:
         now = self._clock()
         showing = self._last is not None and self._last.game_rect == window.rect
         idle = self._idle
+        since = now - self._last_ocr_at
         if (not showing and idle is not None and idle.game_rect == window.rect and idle.champion_id == champion
-                and now - self._last_ocr_at < IDLE_OCR_S):
+                and (since < IDLE_OCR_S or (since < QUIET_OCR_S and not self._pick_possible(now)))):
             return idle
         try:
             if self._grabber is None:
@@ -542,7 +597,7 @@ class AugmentWatcher:
         except AramKitError as exc:
             return AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
                                    note=f"ARAMKit 数据加载失败：{exc}")
-        synergies = self._synergies(champion, ids, stage, now)
+        synergies = self._synergies(champion, ids, stage, now) if self._synergy_on else {}
         # 联动还在重新算（比如刚买了装备）时，先接着显示上一次的，免得那几行闪一下
         before = {c.rating.augment.id: c.synergy for c in self._last.cards} if self._last is not None else {}
         views = []
@@ -655,25 +710,40 @@ class AugmentWatcher:
             self._pending_pick = self._hover   # 关掉前鼠标停在的那张，多半就是选了的
         self._hover = None
 
-    def reset(self) -> None:
-        """离开对局时调用：清掉这局的英雄和上次结果。"""
-        self._live_champion = 0
-        self._live_tried_at = float("-inf")
+    def _forget_screens(self) -> None:
+        """忘掉这局见过的选择界面（第几次选择重新按等级推算）。英雄、已选的海克斯不动。"""
         self._forget_cards()
         self._picks_done = 0
         self._screen_ids = self._prev_screen_ids = frozenset()
         self._screen_stage = 0
         self._prev_screen_end = float("-inf")
         self._seen_screen = False
+        self._pending_pick = None
         self._idle = None
         self._last_at = float("-inf")
         self._last_ocr_at = float("-inf")
+        self._level_value, self._level_at = None, float("-inf")
+
+    def _release(self) -> None:
+        """放掉文字识别引擎（几十 MB）和截图用的内存，下次要识别时再加载。"""
+        if self._engine is not None:
+            release_engine(self._engine)
+            self._engine = None
+        self._engine_error = ""   # 这次加载失败的，下一局再试一次
+        self._close_grabber()
+
+    def reset(self) -> None:
+        """离开对局时调用：清掉这局的英雄和上次结果，放掉文字识别引擎。"""
+        self._live_champion = 0
+        self._live_tried_at = float("-inf")
+        self._forget_screens()
+        self._release()
         self._last_note = ""
         self._last_logged_cards = ()
         self._owned = ()
         self._owned_at = float("-inf")
         self._chosen = []
-        self._hover = self._pending_pick = None
+        self._hover = None
         self._syn_key = self._syn_future = None
         self._syn_error = ""
 
@@ -686,6 +756,6 @@ class AugmentWatcher:
             self._grabber = None
 
     def close(self) -> None:
-        self._close_grabber()
+        self._release()
         if self._live is not None:
             self._live.close()

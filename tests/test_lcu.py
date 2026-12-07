@@ -46,6 +46,7 @@ def isolated(monkeypatch):
     monkeypatch.setattr(lcu, "_dirs_from_registry", lambda: [])
     monkeypatch.setattr(lcu, "_dirs_from_drives", lambda: [])
     monkeypatch.setattr(lcu, "_from_process_cmdline", lambda: None)
+    monkeypatch.setattr(lcu, "client_running", lambda: None)   # 测试机上没有客户端进程：当作不知道，照常找
     monkeypatch.delenv(lcu.LOCKFILE_ENV, raising=False)
 
 
@@ -79,6 +80,39 @@ def test_env_override(tmp_path, monkeypatch, isolated):
 
 def test_nothing_found(tmp_path, isolated):
     assert lcu.find_credentials([tmp_path]) is None
+
+
+def test_no_client_process_means_no_disk_scan(tmp_path, listening_port, monkeypatch, isolated):
+    (tmp_path / "lockfile").write_text(f"LeagueClient:1:{listening_port}:pw:https")   # 上次留下的
+    monkeypatch.setattr(lcu, "client_running", lambda: False)
+
+    def must_not_scan(extra=()):
+        raise AssertionError("客户端没开时不该去翻目录")
+
+    monkeypatch.setattr(lcu, "candidate_dirs", must_not_scan)
+    assert lcu.find_credentials([tmp_path]) is None
+    # 手动指定的 lockfile 照常先看
+    monkeypatch.setenv(lcu.LOCKFILE_ENV, str(tmp_path / "lockfile"))
+    assert lcu.find_credentials().password == "pw"
+
+
+def test_client_running_looks_at_process_names(monkeypatch):
+    psutil = pytest.importorskip("psutil")
+
+    class Proc:
+        def __init__(self, name):
+            self.info = {"name": name}
+
+    monkeypatch.setattr(psutil, "process_iter", lambda attrs=None: iter([Proc("explorer.exe"), Proc(None)]))
+    assert lcu.client_running() is False
+    monkeypatch.setattr(psutil, "process_iter", lambda attrs=None: iter([Proc("LeagueClientUx.exe")]))
+    assert lcu.client_running() is True
+
+    def broken(attrs=None):
+        raise OSError("不让看")
+
+    monkeypatch.setattr(psutil, "process_iter", broken)
+    assert lcu.client_running() is None   # 不知道：照常去找
 
 
 def _client(handler):

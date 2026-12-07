@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 # 出装数据没加载出来时，隔这么久再试
 RETRY_S = 30.0
+# 最多记住几个英雄的攻略（每局只用到自己的英雄，长时间开着也不越攒越多）
+CACHE_SIZE = 8
 
 
 @dataclass(frozen=True)
@@ -33,7 +35,7 @@ class ChampionGuide:
 
 
 class GuideBook:
-    """按英雄缓存攻略（数据版本变了才重新整理）。"""
+    """按英雄缓存攻略（数据版本变了才重新整理），只留最近用过的 CACHE_SIZE 个。"""
 
     def __init__(self, aramkit: AramKitClient, *, clock: Callable[[], float] = time.monotonic) -> None:
         self._aramkit = aramkit
@@ -47,11 +49,14 @@ class GuideBook:
         try:
             version = self._aramkit.version().version
             key = (champion_id, version)
-            cached = self._cache.get(key)
+            cached = self._cache.pop(key, None)
             if cached is None or (cached[0].error and self._clock() - cached[1] >= RETRY_S):
-                self._cache[key] = (self._make(champion_id, version), self._clock())
+                cached = (self._make(champion_id, version), self._clock())
+            self._cache[key] = cached   # 放到最后：最近用过的
+            while len(self._cache) > CACHE_SIZE:
+                del self._cache[next(iter(self._cache))]
             self._last_error = ""
-            return self._cache[key][0]
+            return cached[0]
         except AramKitError as exc:
             if str(exc) != self._last_error:   # 对局中每秒都会问一次，同样的错误只记一次
                 logger.info("英雄攻略加载失败：%s", exc)

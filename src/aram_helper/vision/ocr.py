@@ -10,6 +10,9 @@ RapidOCR 默认会把所有 CPU 核都用上，而且推理结束后线程还会
 和游戏抢 CPU、拉低帧数。这里改成：最多用 OCR_THREADS 个线程、不空转、
 不跑文字方向分类（卡片标题都是横的）、检测时不把截图放大（默认会把短边放大到 736，
 我们的横带只有两百来像素高，放大后计算量是原图的十几倍）。
+RapidOCR 处理图片时用的 OpenCV 也会按 CPU 核数开一组线程，我们的图很小，用一个就够了。
+
+引擎加载后占几十 MB 内存，不用时（离开对局）调用 release_engine() 放掉，下一局开始时再加载（一两秒）。
 """
 
 from __future__ import annotations
@@ -53,6 +56,16 @@ class OcrEngine(Protocol):
     def recognize(self, image: Image.Image) -> list[OcrLine]: ...
 
 
+def release_engine(engine: Any) -> None:
+    """不用了：有 close() 的调一下，其余的交给垃圾回收（模型占的内存随之释放）。"""
+    close = getattr(engine, "close", None)
+    if close is not None:
+        try:
+            close()
+        except Exception:
+            pass
+
+
 class OcrUnavailable(RuntimeError):
     pass
 
@@ -82,6 +95,16 @@ def tune_rapid_config(config: dict[str, Any]) -> dict[str, Any]:
         if "inter_op_num_threads" in part:
             part["inter_op_num_threads"] = 1
     return config
+
+
+def limit_opencv_threads() -> None:
+    """OpenCV 默认按 CPU 核数开线程；RapidOCR 只用它缩放、裁剪很小的图，一个线程就够。"""
+    try:
+        import cv2
+
+        cv2.setNumThreads(1)
+    except Exception:  # 没装 OpenCV（只用 Windows 自带 OCR）时跳过
+        pass
 
 
 def quiet_session_options(options: Any) -> Any:
@@ -136,6 +159,7 @@ class RapidOcrEngine:
         except ImportError as exc:
             raise OcrUnavailable("没有安装 rapidocr_onnxruntime") from exc
         if tuned:
+            limit_opencv_threads()
             with _tuned_rapidocr(RapidOCR):
                 self._ocr = RapidOCR()
         else:
@@ -198,6 +222,9 @@ class WinRtOcrEngine:
 
     def recognize(self, image: Image.Image) -> list[OcrLine]:
         return self._loop.run_until_complete(self._recognize(image))
+
+    def close(self) -> None:
+        self._loop.close()
 
 
 def create_engine(preferred: str | None = None) -> OcrEngine:

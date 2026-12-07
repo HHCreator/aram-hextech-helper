@@ -26,8 +26,14 @@ data.aramkit.com（2026-12-04 从两个网站的页面配置里查到，两边�
 
 dataPath / resourcePath 里带内容哈希，同一路径的内容不会变，所以程序运行期间
 下载过一次就留在内存里（没有的文件也记住，不再反复请求）；只有 versions.json 每小时检查一次。
+从同一个文件整理出来的东西（比如全部英雄的名称表）也只整理一次，返回的字典和列表是大家共用的，不要改动。
 不同的文件可以同时下载：后台在下载海克斯联动数据时，悬浮层要用的、已经在内存里的数据不用等它。
 不往硬盘写任何文件：程序关掉，数据就没了，下次启动重新下载。
+
+长时间开着也不会越占越多内存：
+- 每个英雄、每个海克斯各一份的详情文件（英雄详情约 400 KB、海克斯详情约 200 KB，解析后在内存里要大好几倍），
+  玩得越久见过的越多，所以每类只留最近用过的几份（CACHE_LIMITS），再用到时重新下载；
+- ARAMKit 发布新数据后，旧版本的文件以后用不到了，换版本时从内存里清掉。
 """
 
 from __future__ import annotations
@@ -35,9 +41,10 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
-from typing import Any, Callable, Iterable
+from typing import Any, Callable, Iterable, TypeVar
 from urllib.parse import urlsplit
 
 import httpx
@@ -83,6 +90,11 @@ ORIGIN_RETRY_S = 30.0
 # ARAMKit 提供名称的语言
 NAME_LOCALES = ("zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR", "pt-BR")
 USER_AGENT = f"AramHextechHelper/{__version__} (+read-only stats viewer)"
+# 这几类文件每个英雄 / 每个海克斯各一份，各自只在内存里留最近用过的这么多份。
+# 一次海克斯选择最多用到 4 张卡 + 之前选过的 3 张的详情，刷新几次也够用
+CACHE_LIMITS = {"/champion-details/": 4, "/augment-details/": 32}
+
+T = TypeVar("T")
 
 
 class AramKitError(RuntimeError):
@@ -183,6 +195,8 @@ class AramKitClient:
         self._lock = threading.RLock()
         self._memory: dict[str, Any] = {}
         self._loading: dict[str, threading.Lock] = {}   # 正在下载的文件各一把锁：同一个文件只下载一次
+        self._recent: dict[str, OrderedDict[str, None]] = {}   # 有数量上限的几类文件，最近用过的排在后面
+        self._derived: dict[tuple[str, ...], Any] = {}         # 从文件整理出来的结果
         self._version: DataVersion | None = None
         self._version_checked_at = 0.0
         # 数据地址的情况。单独一把锁：取数据时 self._lock 会被占着等网络，界面线程看状态不能跟着等
@@ -326,6 +340,45 @@ class AramKitClient:
             raise AramKitMissing(f"ARAMKit 没有这份数据（HTTP 404）：{path}")
         return data
 
+    def _touch(self, path: str) -> None:
+        """记下这个文件刚用过；同一类文件超过上限时，扔掉最久没用的。要在 self._lock 里调用。"""
+        for marker, limit in CACHE_LIMITS.items():
+            if marker not in path:
+                continue
+            recent = self._recent.setdefault(marker, OrderedDict())
+            recent[path] = None
+            recent.move_to_end(path)
+            while len(recent) > limit:
+                old, _ = recent.popitem(last=False)
+                self._memory.pop(old, None)
+            return
+
+    def _forget_version(self, old: DataVersion, new: DataVersion) -> None:
+        """换了新版本的数据：旧版本的文件和整理结果以后用不到了，从内存里扔掉。要在 self._lock 里调用。"""
+        keep = (new.data_path, new.resource_path)
+        prefixes = tuple(f"{p}/" for p in (old.data_path, old.resource_path) if p not in keep)
+        if not prefixes:
+            return
+        stale = [path for path in self._memory if path.startswith(prefixes)]
+        for path in stale:
+            del self._memory[path]
+        for recent in self._recent.values():
+            for path in [p for p in recent if p.startswith(prefixes)]:
+                del recent[path]
+        self._derived = {k: v for k, v in self._derived.items()
+                         if not any(part.startswith(prefixes) for part in k[1:])}
+        if stale:
+            logger.info("ARAMKit 数据更新到 %s，旧版本的 %d 个文件已从内存里清掉", new.version, len(stale))
+
+    def _derive(self, key: tuple[str, ...], build: Callable[[], T]) -> T:
+        """key 是（用途, 用到的文件路径…）。这些文件的内容不会变，整理出来的结果也不会变，只整理一次。"""
+        with self._lock:
+            if key in self._derived:
+                return self._derived[key]
+        value = build()
+        with self._lock:
+            return self._derived.setdefault(key, value)
+
     def _immutable(self, path: str) -> Any:
         """内容哈希路径下的文件：每个只下载一次，之后从内存取。
 
@@ -333,11 +386,13 @@ class AramKitClient:
         """
         with self._lock:
             if path in self._memory:
+                self._touch(path)
                 return self._cached(path)
             file_lock = self._loading.setdefault(path, threading.Lock())
         with file_lock:
             with self._lock:
                 if path in self._memory:   # 等锁的时候别的线程已经下载好了
+                    self._touch(path)
                     return self._cached(path)
             try:
                 data = self._get_json(path)
@@ -346,6 +401,7 @@ class AramKitClient:
             with self._lock:
                 self._memory[path] = data
                 self._loading.pop(path, None)
+                self._touch(path)
                 return self._cached(path)
 
     def _preload(self, paths: Iterable[str]) -> None:
@@ -421,42 +477,59 @@ class AramKitClient:
                 logger.warning("检查 ARAMKit 新版本失败，继续使用 %s", self._version.version)
                 self._version_checked_at = now
                 return self._version
-            self._version = _parse_version(payload)
+            old, self._version = self._version, _parse_version(payload)
             self._version_checked_at = now
+            if old is not None and old != self._version:
+                self._forget_version(old, self._version)
             return self._version
 
     # ---- 名称资源 -------------------------------------------------------
 
-    def _resource(self, name: str) -> dict[str, Any]:
+    def _resource_path(self, name: str, locale: str | None = None) -> str:
         v = self.version()
-        return self._immutable(f"{v.resource_path}/{self._locale}/resources/{name}.json")
+        return f"{v.resource_path}/{locale or self._locale}/resources/{name}.json"
+
+    def _resource(self, name: str) -> dict[str, Any]:
+        return self._immutable(self._resource_path(name))
 
     def champions(self) -> dict[int, ChampionInfo]:
-        raw = self._resource("champions")
-        return {
-            int(key): ChampionInfo(
-                id=int(key),
-                name=row.get("name", key),
-                title=row.get("title", ""),
-                slug=row.get("slug", ""),
-                riot_id=row.get("riotId", ""),
-                icon=_asset(row.get("icon"), self.data_origin),
-            )
-            for key, row in raw.items()
-        }
+        """全部英雄（id -> 名称等）。共用的字典，不要改动。"""
+        path = self._resource_path("champions")
+
+        def build() -> dict[int, ChampionInfo]:
+            raw = self._immutable(path)
+            return {
+                int(key): ChampionInfo(
+                    id=int(key),
+                    name=row.get("name", key),
+                    title=row.get("title", ""),
+                    slug=row.get("slug", ""),
+                    riot_id=row.get("riotId", ""),
+                    icon=_asset(row.get("icon"), self.data_origin),
+                )
+                for key, row in raw.items()
+            }
+
+        return self._derive(("champions", path), build)
 
     def augments(self) -> dict[int, AugmentInfo]:
-        raw = self._resource("augments")
-        return {
-            int(key): AugmentInfo(
-                id=int(key),
-                name=row.get("name", key),
-                rarity=row.get("rarity", "silver"),
-                slug=row.get("slug", ""),
-                icon=_asset(row.get("icon"), self.data_origin),
-            )
-            for key, row in raw.items()
-        }
+        """全部海克斯（id -> 名称、品质等）。共用的字典，不要改动。"""
+        path = self._resource_path("augments")
+
+        def build() -> dict[int, AugmentInfo]:
+            raw = self._immutable(path)
+            return {
+                int(key): AugmentInfo(
+                    id=int(key),
+                    name=row.get("name", key),
+                    rarity=row.get("rarity", "silver"),
+                    slug=row.get("slug", ""),
+                    icon=_asset(row.get("icon"), self.data_origin),
+                )
+                for key, row in raw.items()
+            }
+
+        return self._derive(("augments", path), build)
 
     def champion_balance(self, champion_id: int) -> ChampionBalance:
         """英雄在大乱斗里的平衡调整（整体数值和技能改动），没有调整时返回空的。"""
@@ -476,62 +549,83 @@ class AramKitClient:
             changes.append(AbilityChange(str(c.get("key") or ""), str(c.get("ability") or ""), lines))
         return ChampionBalance(tuple(modifiers), tuple(changes))
 
+    def _names(self, name: str, locale: str | None = None) -> dict[int, str]:
+        """某个资源文件里 id -> 名称。共用的字典，不要改动。"""
+        path = self._resource_path(name, locale)
+
+        def build() -> dict[int, str]:
+            raw = self._immutable(path)
+            return {int(key): row.get("name", key) for key, row in raw.items() if isinstance(row, dict)}
+
+        return self._derive(("names", path), build)
+
     def item_names(self) -> dict[int, str]:
-        raw = self._resource("items")
-        return {int(key): row.get("name", key) for key, row in raw.items() if isinstance(row, dict)}
+        return self._names("items")
 
     def items(self) -> dict[int, ItemInfo]:
-        raw = self._resource("items")
-        return {
-            int(key): ItemInfo(int(key), str(row.get("name", key)), "Boots" in (row.get("categories") or ()))
-            for key, row in raw.items()
-            if isinstance(row, dict)
-        }
+        """全部装备（id -> 名称、是不是鞋子）。共用的字典，不要改动。"""
+        path = self._resource_path("items")
+
+        def build() -> dict[int, ItemInfo]:
+            raw = self._immutable(path)
+            return {
+                int(key): ItemInfo(int(key), str(row.get("name", key)), "Boots" in (row.get("categories") or ()))
+                for key, row in raw.items()
+                if isinstance(row, dict)
+            }
+
+        return self._derive(("items", path), build)
 
     def summoner_spell_names(self) -> dict[int, str]:
-        raw = self._resource("summoner-spells")
-        return {int(key): row.get("name", key) for key, row in raw.items() if isinstance(row, dict)}
+        return self._names("summoner-spells")
 
     def augment_names(self, locale: str) -> dict[int, str]:
-        """某种语言的海克斯名称（id -> 名称），用来匹配非中文游戏里的卡片标题。"""
-        if locale == self._locale:
-            return {aid: info.name for aid, info in self.augments().items()}
-        if locale not in NAME_LOCALES:
+        """某种语言的海克斯名称（id -> 名称），用来匹配非中文游戏里的卡片标题。共用的字典，不要改动。"""
+        if locale != self._locale and locale not in NAME_LOCALES:
             raise AramKitError(f"ARAMKit 没有 {locale} 的名称数据")
-        v = self.version()
-        raw = self._immutable(f"{v.resource_path}/{locale}/resources/augments.json")
-        return {int(key): row.get("name", key) for key, row in raw.items() if isinstance(row, dict)}
+        return self._names("augments", locale)
 
     # ---- 统计 -----------------------------------------------------------
 
-    def _stats(self, dataset: str, name: str) -> Any:
+    def _stats_path(self, dataset: str, name: str) -> str:
         v = self.version()
-        return self._immutable(f"{v.data_path}/stats/{normalize_dataset(dataset)}/{name}")
+        return f"{v.data_path}/stats/{normalize_dataset(dataset)}/{name}"
+
+    def _stats(self, dataset: str, name: str) -> Any:
+        return self._immutable(self._stats_path(dataset, name))
 
     def champion_tiers(self, dataset: str = "all") -> list[ChampionTier]:
-        """全部英雄的 tier，按排名从高到低。"""
-        champions = self.champions()
-        rows = self._stats(dataset, "champion-rankings.json").get("rows", [])
-        result = []
-        for row in rows:
-            info = champions.get(int(row["id"]))
-            if info is None:
-                continue
-            result.append(
-                ChampionTier(
-                    champion=info,
-                    tier=row.get("tier", ""),
-                    rank=int(row.get("rank", 9999)),
-                    win_rate=row.get("winRate"),
-                    pick_rate=row.get("pickRate"),
-                    sample_count=row.get("sampleCount"),
+        """全部英雄的 tier，按排名从高到低。共用的列表，不要改动。"""
+        path = self._stats_path(dataset, "champion-rankings.json")
+
+        def build() -> list[ChampionTier]:
+            champions = self.champions()
+            rows = self._immutable(path).get("rows", [])
+            result = []
+            for row in rows:
+                info = champions.get(int(row["id"]))
+                if info is None:
+                    continue
+                result.append(
+                    ChampionTier(
+                        champion=info,
+                        tier=row.get("tier", ""),
+                        rank=int(row.get("rank", 9999)),
+                        win_rate=row.get("winRate"),
+                        pick_rate=row.get("pickRate"),
+                        sample_count=row.get("sampleCount"),
+                    )
                 )
-            )
-        result.sort(key=lambda t: t.rank)
-        return result
+            result.sort(key=lambda t: t.rank)
+            return result
+
+        return self._derive(("tiers", path, self._resource_path("champions")), build)
 
     def champion_tier_map(self, dataset: str = "all") -> dict[int, ChampionTier]:
-        return {t.champion.id: t for t in self.champion_tiers(dataset)}
+        """英雄 id -> tier。共用的字典，不要改动。"""
+        path = self._stats_path(dataset, "champion-rankings.json")
+        return self._derive(("tier_map", path, self._resource_path("champions")),
+                            lambda: {t.champion.id: t for t in self.champion_tiers(dataset)})
 
     def champion_augments(
         self, champion_id: int, dataset: str = "all", stage: int | None = None

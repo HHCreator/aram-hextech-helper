@@ -43,3 +43,15 @@ def test_missing_build_is_retried_later(fake):
 def test_offline(fake):
     fake.offline = True
     assert GuideBook(fake.client()).guide(157) is None
+
+
+def test_guide_cache_keeps_only_recent_champions(fake, monkeypatch):
+    from aram_helper.game import guide
+
+    monkeypatch.setattr(guide, "CACHE_SIZE", 2)
+    book = GuideBook(fake.client())
+    first = book.guide(157)
+    book.guide(1)          # 别的英雄（假数据里没有详情，也会记一条）
+    book.guide(2)
+    assert len(book._cache) == 2 and (157, "16.23") not in book._cache   # 最久没用的被挤掉
+    assert book.guide(157) == first
