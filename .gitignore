@@ -10,3 +10,5 @@ dist/
 # 本地客户端文件绝不提交
 lockfile
 *.log
+# 查询工具的硬盘缓存（tools/kit.py --cache .aramkit-cache）
+.aramkit-cache/
