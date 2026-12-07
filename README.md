@@ -118,6 +118,9 @@ py -m aram_helper rate 亚索 弹跳蜜蜂 风语者的祝福 泰坦的坚夬   
 py -m aram_helper rate 亚索 弹跳蜜蜂 风语者的祝福 --items 毁坏仪式,狂战士胫甲 --chosen 秘术冲拳 --stage 2   # 再列出联动
 ```
 
+更完整的数据查询（英雄、海克斯、装备的详情和排行，任意数据文件）用开发工具 `py tools\kit.py`，
+例如 `py tools\kit.py champ 亚索`、`py tools\kit.py aug 弹跳蜜蜂 --champ 亚索`，见 [docs/ARAMKIT-KIT.md](docs/ARAMKIT-KIT.md)。
+
 ### 打包
 
 ```powershell

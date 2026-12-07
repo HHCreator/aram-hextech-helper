@@ -3,6 +3,7 @@
     python -m aram_helper                  # 打开主窗口（默认；打包后的 exe 双击就是这个）
     python -m aram_helper lcu              # 检查能不能连上英雄联盟客户端
     python -m aram_helper data             # 分别试一下每个 ARAMKit 数据地址能不能用
+    python -m aram_helper kit champ 亚索    # ARAMKit 数据查询工具（开发用，见 docs/ARAMKIT-KIT.md）
     python -m aram_helper --self-test      # 检查界面和文字识别能不能正常加载
     AramHexHelper.exe --create-shortcuts   # 在桌面和开始菜单创建快捷方式（“创建快捷方式.bat”调用的就是这个）
     python -m aram_helper tiers [--high] [--top 20]
@@ -185,6 +186,10 @@ def main(argv: list[str] | None = None) -> int:
             setattr(sys, stream, open(os.devnull, "w", encoding="utf-8"))
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
+    if argv[:1] == ["kit"]:
+        from aram_helper.kit.cli import main as kit_main
+
+        return kit_main(argv[1:])
     if "--self-test" in argv:
         from aram_helper.selftest import run as self_test
 

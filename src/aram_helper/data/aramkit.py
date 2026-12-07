@@ -184,7 +184,10 @@ class AramKitClient:
         locale: str = "zh-CN",
         clock: Callable[[], float] = time.time,
         origins: Iterable[str] = tuple(DATA_ORIGINS),
+        prefer: str | None = None,
     ) -> None:
+        """prefer：先用这个数据地址、它出错再换别的，第一次取数据时不再同时请求所有地址
+        （命令行查询工具用：进程很快就退出，不用等慢的那个地址跑完）。"""
         self._http = http or httpx.Client(
             timeout=httpx.Timeout(READ_TIMEOUT_S, connect=CONNECT_TIMEOUT_S),
             headers={"accept": "application/json", "user-agent": USER_AGENT},
@@ -202,7 +205,7 @@ class AramKitClient:
         # 数据地址的情况。单独一把锁：取数据时 self._lock 会被占着等网络，界面线程看状态不能跟着等
         self._origins = tuple(o.rstrip("/") for o in origins)
         self._states = {o: _OriginState(o) for o in self._origins}
-        self._preferred: str | None = None
+        self._preferred: str | None = prefer.rstrip("/") if prefer and prefer.rstrip("/") in self._states else None
         self._last_error = ""
         self._state_lock = threading.Lock()
 
@@ -833,6 +836,31 @@ class AramKitClient:
                     )
                 )
         return ratings
+
+    # ---- 任意文件（给开发用的查询工具 aram_helper.kit 用，主程序不用） --------
+
+    @property
+    def locale(self) -> str:
+        return self._locale
+
+    def resource_path(self, name: str, locale: str | None = None) -> str:
+        """名称资源文件的完整路径，例如 resource_path("augments", "en-US")。name 不带 .json。"""
+        return self._resource_path(name, locale)
+
+    def stats_path(self, name: str, dataset: str = "all") -> str:
+        """统计文件的完整路径，例如 stats_path("champion-details/157.json", "high")。"""
+        return self._stats_path(dataset, name)
+
+    def file(self, path: str) -> Any:
+        """取数据服务器上任意一个文件（相对路径，例如 data/versions.json）。
+
+        data/versions.json 每次都重新取；别的路径带内容哈希，和其他文件一样只下载一次、之后从内存取。
+        ARAMKit 没有这个文件时抛 AramKitMissing。返回的是共用的数据，不要改动。
+        """
+        path = path.strip().lstrip("/")
+        if path == "data/versions.json":
+            return self._get_json(path)
+        return self._immutable(path)
 
     def close(self) -> None:
         self._http.close()
