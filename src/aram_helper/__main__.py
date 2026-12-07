@@ -36,6 +36,11 @@ def _pct(value: float | None) -> str:
     return "  -   " if value is None else f"{value * 100:5.1f}%"
 
 
+def _gain(value: float | None) -> str:
+    """收益率：比这个英雄的平均胜率高多少。"""
+    return "   -   " if value is None else f"{value * 100:+6.1f}%"
+
+
 def _find_champion(client: AramKitClient, query: str) -> ChampionInfo:
     champions = client.champions()
     if query.isdigit() and int(query) in champions:
@@ -62,13 +67,16 @@ def cmd_champ(client: AramKitClient, args: argparse.Namespace) -> None:
     data = client.champion_augments(champ.id, stage=args.stage)
     stage = f"第 {data.stage} 轮" if data.stage else "全部轮次"
     print(f"{champ.title} {champ.name}  tier {data.champion_tier}  胜率 {_pct(data.champion_win_rate)}  （{stage}）")
+    print("排名  评级  胜率    选取率   收益率")
     rows = sorted(data.stats.values(), key=lambda s: s.rank)[: args.top]
+    base = data.champion_win_rate
     for s in rows:
         info = catalog.get(s.augment_id)
         name = info.name if info else str(s.augment_id)
         rarity = info.rarity_label if info else ""
         flag = " 样本少" if s.low_sample else ""
-        print(f"{s.rank:>4}  {s.tier:<2} {_pct(s.win_rate)}  [{rarity}] {name}{flag}")
+        gain = s.win_rate - base if s.win_rate is not None and base is not None else None
+        print(f"{s.rank:>4}  {s.tier:<2} {_pct(s.win_rate)}  {_pct(s.pick_rate)}  {_gain(gain)}  [{rarity}] {name}{flag}")
 
 
 def _match_augments(index: AugmentIndex, texts: list[str]) -> list[int]:
@@ -113,11 +121,12 @@ def cmd_rate(client: AramKitClient, args: argparse.Namespace) -> None:
     items = _match_items(client, args.items) if args.items else []
     chosen = _match_augments(index, args.chosen.replace("，", ",").split(",")) if args.chosen else []
     synergies = client.synergies(champ.id, ids, owned_items=items, chosen=chosen, stage=args.stage) if show_synergy else []
+    print("评级  胜率    选取率   收益率")
     for i, r in enumerate(client.rate_augments(champ.id, ids, stage=args.stage)):
-        delta = r.win_rate_delta
-        extra = f"  比平均 {delta * 100:+.1f}%" if delta is not None else ""
         source = {"champion": "", "global": "  （该英雄无数据，用通用数据）", "none": "  （无数据）"}[r.source]
-        print(f"{r.tier or '?':<2} {_pct(r.win_rate)}  [{r.augment.rarity_label}] {r.augment.name}{extra}{source}")
+        flag = " 样本少" if r.low_sample else ""
+        print(f"{r.tier or '?':<2} {_pct(r.win_rate)}  {_pct(r.pick_rate)}  {_gain(r.gain)}  "
+              f"[{r.augment.rarity_label}] {r.augment.name}{flag}{source}")
         if not synergies:
             continue
         card = synergies[i]

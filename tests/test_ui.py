@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 
 import pytest
 
@@ -344,6 +345,68 @@ def test_overlay_without_synergy_data_stays_compact(helper, fake):
     plain = AugmentSnapshot(champion_id=157, game_rect=snap.game_rect, stage=2,
                             cards=tuple(CardView(c.rating, c.title_rect, (), c.stage_rating) for c in snap.cards))
     assert label_height(plain, plain.cards[0], True) == label_height(plain)
+
+
+def test_overlay_rows_show_win_pick_and_gain(fake):
+    from dataclasses import replace
+
+    from aram_helper.ui.augment_overlay import BAD, GOOD, GREY, row_cells
+
+    client = fake.client()
+    bee, wind, thrill = client.rate_augments(157, [3048, 1095, 1322])
+    # 弹跳蜜蜂：亚索专属数据，胜率 70.1%、选取率 4.6%、收益率 = 70.07% − 亚索平均 58.85%
+    assert [text for text, _, _ in row_cells(bee)] == ["70.1%", "4.6%", "+11.2%"]
+    assert row_cells(bee)[2][1] == GOOD
+    assert row_cells(thrill)[2][:2] == ("-2.8%", BAD)                 # 低于亚索平均胜率是红色
+    (staged,) = client.rate_augments(157, [3048], stage=2)
+    assert [text for text, _, _ in row_cells(staged)] == ["67.4%", "2.2%", "+8.6%"]   # 分阶段也和整体平均比
+    # 通用数据：全英雄的胜率和选取率照样显示（灰色），收益率那一列写“通用数据”
+    assert [text for text, _, _ in row_cells(wind)] == ["57.9%", "0.2%", "通用数据"]
+    assert {color for _, color, _ in row_cells(wind)} == {GREY}
+    # 样本太少：数字灰色，收益率那一列写“样本少”
+    few = replace(bee, low_sample=True)
+    assert [text for text, _, _ in row_cells(few)] == ["70.1%", "4.6%", "样本少"]
+    assert {color for _, color, _ in row_cells(few)} == {GREY}
+
+
+def test_overlay_columns_fit_between_tier_badge_and_stage_tag(qapp):
+    from aram_helper.ui.augment_overlay import (
+        COLUMNS, LABEL_W, NUM_LEFT, NUM_RIGHT_PAD, NUMBER_SIZES, TAG_W, number_layout,
+    )
+
+    left, right = NUM_LEFT, LABEL_W - 8 - TAG_W - NUM_RIGHT_PAD
+    font, edges = number_layout(left, right)
+    assert len(edges) == len(COLUMNS) and edges == sorted(edges)
+    assert left < edges[0] and edges[-1] <= right       # 不压到左边的 tier 方块和右边的“全阶段”小字
+    # 放不下时换小一号的字，最小到 NUMBER_SIZES 的最后一个
+    narrow_font, _ = number_layout(left, left + 60)
+    assert narrow_font.pointSize() == NUMBER_SIZES[-1]
+
+
+@pytest.mark.skipif(not sys.platform.startswith("win"), reason="微软雅黑只在 Windows 上有")
+def test_overlay_numbers_keep_full_size_with_windows_font(qapp):
+    from PySide6.QtGui import QFont, QFontInfo
+
+    from aram_helper.ui.augment_overlay import FONT, LABEL_W, NUM_LEFT, NUM_RIGHT_PAD, NUMBER_SIZES, TAG_W, number_layout
+
+    if "yahei" not in QFontInfo(QFont(FONT, 11)).family().lower():
+        pytest.skip("这台机器没有微软雅黑")
+    font, _ = number_layout(NUM_LEFT, LABEL_W - 8 - TAG_W - NUM_RIGHT_PAD)
+    assert font.pointSize() == NUMBER_SIZES[0]     # 玩家电脑上三列数字用正常大小的字就放得下
+
+
+def test_overlay_draws_column_names_and_numbers(helper, fake):
+    from PySide6.QtGui import QImage
+
+    helper.on_snapshot(IN_GAME)
+    helper.on_augments(synergy_snapshot(fake.client()))
+    image = helper.overlay.grab().toImage().convertToFormat(QImage.Format.Format_ARGB32)
+    assert not image.isNull()
+    # 列名那一行在 tier 方块那一行上面：标签最上面一条（列名）里有字，不是空的底色
+    first = helper.overlay._labels[0]
+    y = round(first.top() + 6 + 8)
+    row = {image.pixel(x, y) for x in range(round(first.left()) + 60, round(first.right()) - 10)}
+    assert len(row) > 2
 
 
 def test_main_window_shows_chosen_augments(helper, fake, guide):

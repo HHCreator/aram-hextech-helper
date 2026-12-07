@@ -85,6 +85,9 @@ class AugmentStat:
 class AugmentRating:
     """海克斯选择界面上一张卡的评级结果。
 
+    pick_rate 是 ARAMKit 的“选取率”：全阶段数据里是这个英雄的对局中有多少局拿了这张卡
+    （一局能拿 4 张，所以各张加起来约 380%）；分阶段数据里是这一次选择中选它的比例（各张加起来 100%）。
+
     source:
       - "champion": 有这个英雄的专属数据
       - "global":   英雄没有这张卡的数据，退回全英雄通用数据
@@ -102,8 +105,12 @@ class AugmentRating:
     low_sample: bool = False
 
     @property
-    def win_rate_delta(self) -> float | None:
-        """相对该英雄平均胜率的提升，只有英雄专属数据才有意义。"""
+    def gain(self) -> float | None:
+        """收益率：这个英雄拿这张卡时的胜率，比这个英雄的平均胜率高多少（和 ARAMKit 网站上的“收益率”一样）。
+
+        分阶段的数据也是和英雄的整体平均胜率比。只有英雄专属数据才有；通用数据是全英雄的胜率，
+        和这个英雄的平均胜率比没有意义，返回 None。
+        """
         if self.source != "champion" or self.win_rate is None or self.champion_win_rate is None:
             return None
         return self.win_rate - self.champion_win_rate

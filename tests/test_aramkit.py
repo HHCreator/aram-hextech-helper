@@ -59,11 +59,20 @@ def test_rate_augments_keeps_order_and_falls_back(fake):
     assert [r.augment.id for r in ratings] == [1095, 3048, 1013]
     wind, bee, astral = ratings
     assert wind.source == "global" and wind.tier == "S"
-    assert wind.win_rate_delta is None
+    assert wind.gain is None
     assert bee.source == "champion" and bee.tier == "S"
     assert bee.augment.name == "弹跳蜜蜂"
-    assert bee.win_rate_delta == pytest.approx(0.7007 - 0.5885)
+    assert bee.gain == pytest.approx(0.7007 - 0.5885)
+    assert bee.pick_rate == pytest.approx(0.0462)      # 选取率
+    assert wind.pick_rate == pytest.approx(0.0017)     # 通用数据也有选取率
     assert astral.source == "none" and astral.tier == ""
+
+
+def test_stage_gain_compares_with_champion_overall_win_rate(fake):
+    # 和 ARAMKit 网站一样：分阶段的收益率也是减英雄的整体平均胜率
+    (bee,) = fake.client().rate_augments(YASUO, [3048], stage=2)
+    assert bee.win_rate == pytest.approx(0.6742) and bee.pick_rate == pytest.approx(0.0218)
+    assert bee.gain == pytest.approx(0.6742 - 0.5885)
 
 
 def test_immutable_files_are_cached_in_memory(fake):
@@ -352,3 +361,19 @@ def test_old_version_is_dropped_from_memory_when_data_updates(fake, caplog):
     assert all(not part.startswith((old.data_path, old.resource_path)) for key in client._derived for part in key[1:])
     assert client.champions() is not names
     assert any("旧版本" in r.getMessage() for r in caplog.records)
+
+
+def test_cli_rate_and_champ_show_pick_rate_and_gain(fake, monkeypatch, capsys):
+    import aram_helper.__main__ as cli
+
+    monkeypatch.setattr(cli, "AramKitClient", lambda **kwargs: fake.client())
+    assert cli.main(["rate", "亚索", "弹跳蜜蜂", "风语者的祝福"]) == 0
+    out = capsys.readouterr().out
+    assert "胜率    选取率   收益率" in out
+    bee = next(line for line in out.splitlines() if "弹跳蜜蜂" in line)
+    assert " 70.1%    4.6%   +11.2%" in bee
+    wind = next(line for line in out.splitlines() if "风语者的祝福" in line)
+    assert "   -   " in wind and "通用数据" in wind          # 通用数据没有收益率
+    assert cli.main(["champ", "亚索", "--top", "3"]) == 0
+    out = capsys.readouterr().out
+    assert "   1  S   70.1%    4.6%   +11.2%  [棱彩] 弹跳蜜蜂" in out
