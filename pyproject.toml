@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aram-hextech-helper"
-version = "0.3.1"
+version = "0.3.2"
 description = "海克斯大乱斗助手：选人 tier + 局内海克斯评级（只读接口 + 屏幕 OCR）"
 readme = "README.md"
 requires-python = ">=3.11"
