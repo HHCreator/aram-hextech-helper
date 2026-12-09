@@ -35,6 +35,8 @@ SOURCE_COLORS = {"mine": "#ffd166", "bench": "#9ad1ff", "teammate": "#c7c7d1"}
 BUFF_COLOR = "#3ec28f"
 NERF_COLOR = "#ff6b6b"
 DIM_COLOR = "#9aa3b5"
+# “样本少”标记的颜色，和 ARAMKit 网站上低样本警告的琥珀色一样
+SAMPLE_COLOR = "#d7a349"
 WIDTH = 312
 # 英雄列表每行下面那一小行用简称，一行放得下
 SHORT_LABEL = {
@@ -104,8 +106,20 @@ def items_text(names: tuple[str, ...], sep: str) -> str:
     return sep.join(parts)
 
 
+def sample_tag(option: OptionStat | None) -> str:
+    """样本太少（少于 LOW_SAMPLE_GAMES 场）时，接在名称后面的琥珀色小字「样本少」；否则是空字符串。
+
+    和 ARAMKit 网站一样：出门装、鞋子、补充装备、核心出装、召唤师技能、加点，样本少的都标出来，
+    提醒这条数据（尤其是排得靠前的高胜率）可能只是运气，别太当真。
+    """
+    if option is None or not option.low_sample:
+        return ""
+    # 不换行空格：标记不会和前面的名称分到两行
+    return f'&nbsp;<span style="color:{SAMPLE_COLOR}; font-size:10px">{_keep("样本少")}</span>'
+
+
 def stat_html(option: OptionStat, champion_win_rate: float | None, *, prefix: str = "") -> str:
-    """一种选择的胜率、选取率，以及比这个英雄的平均胜率高（绿）或低（红）多少。"""
+    """一种选择的胜率、选取率，以及比这个英雄的平均胜率高（绿）或低（红）多少；样本少时再写上只有几场。"""
     parts = [prefix] if prefix else []
     parts.append(f"胜率 {_pct(option.win_rate)}")
     if option.pick_rate is not None:
@@ -115,12 +129,14 @@ def stat_html(option: OptionStat, champion_win_rate: float | None, *, prefix: st
     if gain is not None:
         color = BUFF_COLOR if gain >= 0 else NERF_COLOR
         text += f' · <span style="color:{color}">{gain * 100:+.1f}%</span>'
+    if option.low_sample:
+        text += f' · <span style="color:{SAMPLE_COLOR}">{_keep(f"仅 {option.sample_count} 场")}</span>'
     return _dim(text, 11)
 
 
 def _choice(option: OptionStat, value: str, base: float | None, prefix: str = "") -> str:
-    """加粗的推荐，下面一行小字是它的数据。"""
-    return f"<b>{_e(value)}</b><br>{stat_html(option, base, prefix=prefix)}"
+    """加粗的推荐（样本少时后面标出来），下面一行小字是它的数据。"""
+    return f"<b>{_e(value)}</b>{sample_tag(option)}<br>{stat_html(option, base, prefix=prefix)}"
 
 
 def table_html(rows: list[tuple[str, str]]) -> str:
@@ -166,14 +182,14 @@ def in_game_rows(guide: ChampionGuide) -> list[tuple[str, str]]:
         core = build.core
         if core is not None:
             if core.starters is not None and core.starters.names:
-                rows.append(("出门装", _e(items_text(core.starters.names, " + "))))
+                rows.append(("出门装", _e(items_text(core.starters.names, " + ")) + sample_tag(core.starters)))
             rows.append(("核心出装", _choice(core.items, items_text(core.items.names, " → "), base,
                                              prefix=core.archetype_label)))
             if core.boots is not None and core.boots.names:
-                rows.append(("鞋子", _e(core.boots.names[0])))
-            later = [o.names[0] for o in core.later if o.names]
+                rows.append(("鞋子", _e(core.boots.names[0]) + sample_tag(core.boots)))
+            later = [_e(o.names[0]) + sample_tag(o) for o in core.later if o.names]
             if later:
-                rows.append(("之后常补", _e("、".join(later))))
+                rows.append(("之后常补", "、".join(later)))
     if guide.balance.modifiers:
         rows.append(("大乱斗调整", modifiers_html(guide.balance)))
     if guide.balance.ability_changes:
