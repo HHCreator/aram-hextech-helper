@@ -27,6 +27,12 @@ def test_build_rows_from_real_data_keep_sample_counts(fake):
 
 
 @pytest.fixture
+def tw():
+    """小窗的代码要用 Qt；没有可用的 Qt（例如 Linux 上缺 libEGL）时跳过，和 test_ui.py 一样。"""
+    return pytest.importorskip("aram_helper.ui.tier_window", reason="没有可用的 Qt", exc_type=ImportError)
+
+
+@pytest.fixture
 def guide(fake):
     from aram_helper.game.guide import GuideBook
 
@@ -41,14 +47,12 @@ def few(option: OptionStat, games: int = 182) -> OptionStat:
     return dataclasses.replace(option, sample_count=games)
 
 
-def test_in_game_rows_mark_low_sample_items(guide):
-    from aram_helper.ui.tier_window import in_game_rows
-
+def test_in_game_rows_mark_low_sample_items(tw, guide):
     core = guide.build.core
     later = (core.later[0], OptionStat(("花晓之剑",), 0.665, 0.053, 182, (6621,)), core.later[1])
     guide = dataclasses.replace(guide, build=dataclasses.replace(
         guide.build, core=dataclasses.replace(core, boots=few(core.boots), later=later)))
-    rows = {label: plain(value) for label, value in in_game_rows(guide)}
+    rows = {label: plain(value) for label, value in tw.in_game_rows(guide)}
     assert rows["鞋子"].startswith("暴食胫甲 <span") and "样本少" in rows["鞋子"]
     assert "样本少" not in rows["出门装"] and "样本少" not in rows["核心出装"]
     later_text = rows["之后常补"]
@@ -56,38 +60,32 @@ def test_in_game_rows_mark_low_sample_items(guide):
     assert later_text.count("样本少") == 1 and later_text.endswith("</span>、饮血剑")
 
 
-def test_low_sample_core_build_shows_how_few_games(guide):
-    from aram_helper.ui.tier_window import in_game_rows
-
+def test_low_sample_core_build_shows_how_few_games(tw, guide):
     core = guide.build.core
     guide = dataclasses.replace(guide, build=dataclasses.replace(
         guide.build, core=dataclasses.replace(core, items=few(core.items, 57))))
-    rows = {label: plain(value) for label, value in in_game_rows(guide)}
+    rows = {label: plain(value) for label, value in tw.in_game_rows(guide)}
     assert "死亡之舞</b> <span" in rows["核心出装"] and "样本少" in rows["核心出装"]
     assert "仅 57 场" in rows["核心出装"]
     assert "仅" not in rows["技能加点"]
 
 
-def test_champ_select_marks_low_sample_spells(guide):
-    from aram_helper.ui.tier_window import champ_select_rows
-
+def test_champ_select_marks_low_sample_spells(tw, guide):
     build = guide.build
     guide = dataclasses.replace(guide, build=dataclasses.replace(
         build, summoners=(few(build.summoners[0], 150),) + build.summoners[1:]))
-    rows = {label: plain(value) for label, value in champ_select_rows(guide)}
+    rows = {label: plain(value) for label, value in tw.champ_select_rows(guide)}
     assert "样本少" in rows["召唤师技能"] and "仅 150 场" in rows["召唤师技能"]
     assert "样本少" not in rows["技能加点"]
 
 
-def test_tag_stays_on_the_same_line_as_the_item(guide):
+def test_tag_stays_on_the_same_line_as_the_item(tw):
     """窗口窄、装备多时会换行：标记不能和装备名分到两行，“样本少”三个字也不拆开。"""
-    QtWidgets = pytest.importorskip("PySide6.QtWidgets", reason="没有可用的 Qt", exc_type=ImportError)
     from PySide6.QtGui import QTextDocument
+    from PySide6.QtWidgets import QApplication
 
-    from aram_helper.ui.tier_window import sample_tag
-
-    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
-    html = "、".join(f"装备{i}" + sample_tag(OptionStat((f"装备{i}",), 0.6, 0.01, 10)) for i in range(8))
+    QApplication.instance() or QApplication([])
+    html = "、".join(f"装备{i}" + tw.sample_tag(OptionStat((f"装备{i}",), 0.6, 0.01, 10)) for i in range(8))
     doc = QTextDocument()
     doc.setHtml(html)
     doc.setTextWidth(120)
