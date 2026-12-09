@@ -11,6 +11,7 @@ augmentCombinations / items）、这些组合里出现的海克斯的全英雄�
 
 from __future__ import annotations
 
+import copy
 import json
 import time
 from pathlib import Path
@@ -27,6 +28,17 @@ COM = "https://data.aramkit.com"
 
 def load(name: str):
     return json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+
+
+# 亚索补充装备第 3~20 名（排名, 装备 id, 场次, 选取率, 胜率），见 FakeAramKit.add_later_items
+MORE_LATER_ITEMS = [
+    (3, 3031, 42769, 0.2819, 0.6246), (4, 2517, 8015, 0.0528, 0.6294), (5, 3046, 2516, 0.0166, 0.6335),
+    (6, 6665, 22576, 0.1488, 0.6114), (7, 3036, 8217, 0.0542, 0.6132), (8, 6673, 1851, 0.0122, 0.6159),
+    (9, 3153, 37597, 0.2478, 0.591), (10, 3091, 5860, 0.0386, 0.5995), (11, 6676, 161, 0.0011, 0.677),
+    (14, 3139, 1743, 0.0115, 0.6024), (15, 4401, 743, 0.0049, 0.6137), (16, 3078, 57, 0.0004, 0.7193),
+    (17, 2504, 1615, 0.0106, 0.5901), (18, 6672, 815, 0.0054, 0.6012), (19, 3033, 13168, 0.0868, 0.5653),
+    (20, 3143, 10323, 0.068, 0.5665),
+]
 
 
 class FakeAramKit:
@@ -85,6 +97,20 @@ class FakeAramKit:
         http = httpx.Client(transport=httpx.MockTransport(self.handler))
         kwargs.setdefault("origins", (CN,))
         return AramKitClient(http=http, **kwargs)
+
+    def add_later_items(self) -> None:
+        """亚索第一套暴击核心出装的补充装备补全到 18 件（fixture 里只留了 2 件）。
+
+        数据取自 2026-12-07 的 data.aramkit.com（16.23），ARAMKit 给了 20 件，少的两件（第 12、13 名）
+        的名称不在 items fixture 里，去掉了。"""
+        path = next(p for p in self.routes if p.endswith("/stats/all/champion-details/157.json"))
+        detail = copy.deepcopy(self.routes[path])
+        route = detail["builds"]["filtered"]["archetypes"][0]["profiles"][0]["routes"][0]
+        route["laterItems"] += [
+            {"rank": rank, "sampleCount": n, "pickRate": pr, "winRate": wr, "item": {"id": item}, "kind": "later"}
+            for rank, item, n, pr, wr in MORE_LATER_ITEMS
+        ]
+        self.routes[path] = detail
 
 
 @pytest.fixture

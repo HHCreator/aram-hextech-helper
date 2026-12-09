@@ -61,9 +61,9 @@ def test_in_game_rows_mark_low_sample_items(tw, guide):
     rows = {label: plain(value) for label, value in tw.in_game_rows(guide)}
     assert rows["鞋子"].startswith("暴食胫甲 <span") and "样本少" in rows["鞋子"]
     assert "样本少" not in rows["出门装"] and "样本少" not in rows["核心出装"]
-    later_text = rows["之后常补"]
-    assert later_text.startswith("振奋盔甲、花晓之剑 <span")
-    assert later_text.count("样本少") == 1 and later_text.endswith("</span>、饮血剑")
+    later_text = rows["补充装备"]   # 补充装备表格：样本少的那件名称后面接「样本少」，和名称在同一格
+    assert "<td>振奋盔甲</td>" in later_text and "<td>饮血剑</td>" in later_text
+    assert "<td>花晓之剑 <span" in later_text and later_text.count("样本少") == 1
 
 
 def test_low_sample_core_build_shows_how_few_games(tw, guide):

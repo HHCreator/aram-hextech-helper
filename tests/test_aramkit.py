@@ -207,6 +207,18 @@ def test_champion_build_lists_every_core_build(fake):
     assert bruiser.items.names == ("毁坏仪式", "破败王者之刃", "死亡之舞")
 
 
+def test_champion_build_keeps_every_later_item(fake):
+    """补充装备：ARAMKit 给多少件就留多少件（以前只留前 3 件），顺序按 ARAMKit 的排名。"""
+    fake.add_later_items()
+    core = fake.client().champion_build(YASUO).core
+    assert len(core.later) == 18
+    assert [o.names[0] for o in core.later[:4]] == ["振奋盔甲", "饮血剑", "无尽之刃", "无穷饥渴"]
+    trinity = core.later[13]
+    assert trinity.names == ("三相之力",) and trinity.ids == (3078,)
+    assert trinity.win_rate == pytest.approx(0.7193) and trinity.pick_rate == pytest.approx(0.0004)
+    assert trinity.sample_count == 57
+
+
 def test_stage_ratings_fall_back_to_that_stages_global_data(fake):
     client = fake.client()
     # 风语者的祝福：亚索没有这张卡的数据，用全英雄的；分阶段时用全英雄这一阶段的
