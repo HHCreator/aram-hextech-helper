@@ -1,7 +1,7 @@
 """置顶小窗。
 
 - 选人时：这局能拿到的英雄和各自的 tier、大乱斗平衡调整；自己英雄的技能改动、召唤师技能和加点。
-- 对局中：自己英雄的技能加点和出装。
+- 对局中：自己英雄的技能加点和出装；点“更多出装”列出其他几套（按流派分），点一套就换成它。
 
 独立的小窗口，不嵌入、不改动客户端和游戏；可以拖动；点它不会抢走游戏的焦点。
 点 – 缩成一个小按钮（挡视线时用），点一下小按钮就展开回原样；
@@ -13,12 +13,13 @@ from __future__ import annotations
 
 import html
 from collections import Counter
+from dataclasses import dataclass
 
 from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QMouseEvent
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from aram_helper.data.models import ChampionBalance, OptionStat
+from aram_helper.data.models import ChampionBalance, ChampionBuild, CoreBuild, OptionStat
 from aram_helper.game.champ_select import TierRow
 from aram_helper.game.guide import ChampionGuide
 from aram_helper.game.watcher import IN_GAME_PHASES, Snapshot
@@ -37,6 +38,7 @@ NERF_COLOR = "#ff6b6b"
 DIM_COLOR = "#9aa3b5"
 # “样本少”标记的颜色，和 ARAMKit 网站上低样本警告的琥珀色一样
 SAMPLE_COLOR = "#d7a349"
+LINK_COLOR = "#7fb8ff"
 WIDTH = 312
 # 英雄列表每行下面那一小行用简称，一行放得下
 SHORT_LABEL = {
@@ -139,14 +141,87 @@ def _choice(option: OptionStat, value: str, base: float | None, prefix: str = ""
     return f"<b>{_e(value)}</b>{sample_tag(option)}<br>{stat_html(option, base, prefix=prefix)}"
 
 
-def table_html(rows: list[tuple[str, str]]) -> str:
-    """两列：左边灰色的小标题，右边内容（太长会在右边这一列里换行）。"""
+def table_html(rows: list[tuple[str, str]], label_width: int = 0) -> str:
+    """两列：左边灰色的小标题，右边内容（太长会在右边这一列里换行）。
+
+    小标题为空的一行占满两列。有这种行时要给 label_width（左边一列的像素宽），
+    不然 Qt 会把占满两列的那一行的宽度也分给左边一列，左边变得很宽。
+    """
+    width = f' width="{label_width}"' if label_width else ""
     cells = "".join(
-        f'<tr><td valign="top" style="color:{DIM_COLOR}; white-space:nowrap; padding-right:8px;'
+        f'<tr><td colspan="2" style="padding-bottom:4px">{value}</td></tr>' if not label else
+        f'<tr><td valign="top"{width} style="color:{DIM_COLOR}; white-space:nowrap; padding-right:8px;'
         f' padding-bottom:4px">{_e(label)}</td><td valign="top" style="padding-bottom:4px">{value}</td></tr>'
         for label, value in rows
     )
     return f'<table width="100%" cellspacing="0" cellpadding="0">{cells}</table>' if rows else ""
+
+
+def _link(href: str, text: str) -> str:
+    """小窗里能点的字（点了由 TierWindow._on_detail_link 处理）。"""
+    return f'<a href="{_e(href)}" style="color:{LINK_COLOR}; text-decoration:none">{text}</a>'
+
+
+# ---- 多套出装：玩家点开“更多出装”，选另一套 --------------------------------------
+
+BUILD_LINK = "build:"   # 出装相关链接的前缀：build:open、build:close、build:type:crit、build:pick:3
+
+
+@dataclass(frozen=True)
+class BuildChoice:
+    """小窗里出装的选择。玩家没选过时用 ARAMKit 排第一的那套（“最优核心出装”）。"""
+
+    key: tuple[str, tuple[int, ...]] | None = None   # 选中的那套（CoreBuild.key）；None = 最优那套
+    listing: str = ""                                  # 列表展开时列的是哪个流派；空 = 没展开
+
+
+def chosen_core(build: ChampionBuild, choice: BuildChoice) -> CoreBuild | None:
+    """玩家选的那套核心出装；没选过、或者数据更新后没有这一套了，就用最优那套。"""
+    if choice.key is not None:
+        for core in build.cores:
+            if core.key == choice.key:
+                return core
+    return build.core
+
+
+def _core_name(core: CoreBuild) -> str:
+    return items_text(core.items.names, " → ")
+
+
+def build_toggle_html(build: ChampionBuild, choice: BuildChoice) -> str:
+    """核心出装下面那个“更多出装”/“收起”。只有一套出装时没有。"""
+    if len(build.cores) < 2:
+        return ""
+    if choice.listing:
+        return _link(f"{BUILD_LINK}close", "收起 ▴")
+    return _link(f"{BUILD_LINK}open", f"更多出装（共 {len(build.cores)} 套）▾")
+
+
+def build_list_html(build: ChampionBuild, current: CoreBuild, listing: str) -> str:
+    """展开后的出装列表：上面一行是流派（暴击 · 战士 · 特效），下面是这个流派的每一套，点一套就换成它。"""
+    base = build.champion_win_rate
+    shown = [c for c in build.cores if c.archetype == listing] or [c for c in build.cores if c is current]
+    parts = []
+    if len(build.archetypes) > 1:
+        tabs = []
+        for key in build.archetypes:
+            label = _e(next(c.archetype_label for c in build.cores if c.archetype == key))
+            tabs.append(f"<b>{label}</b>" if key == shown[0].archetype else _link(f"{BUILD_LINK}type:{key}", label))
+        parts.append("流派：" + " · ".join(tabs))
+    head = shown[0]
+    parts.append(stat_html(OptionStat((), head.archetype_win_rate, head.archetype_pick_rate), base,
+                           prefix="整个流派"))
+    rows = []
+    for index, core in enumerate(build.cores):
+        if core not in shown:
+            continue
+        mark, name = ("✓", f"<b>{_e(_core_name(core))}</b>") if core is current else \
+            ("", _link(f"{BUILD_LINK}pick:{index}", _e(_core_name(core))))
+        rows.append(f'<tr><td valign="top" width="16" style="color:{BUFF_COLOR}">{mark}</td>'
+                    f'<td valign="top" style="padding-bottom:3px">{name}{sample_tag(core.items)}<br>'
+                    f'{stat_html(core.items, base)}</td></tr>')
+    parts.append(f'<table cellspacing="0" cellpadding="0" style="margin-top:3px">{"".join(rows)}</table>')
+    return "<br>".join(parts[:-1]) + parts[-1]
 
 
 def champ_select_rows(guide: ChampionGuide) -> list[tuple[str, str]]:
@@ -168,8 +243,8 @@ def champ_select_rows(guide: ChampionGuide) -> list[tuple[str, str]]:
     return rows
 
 
-def in_game_rows(guide: ChampionGuide) -> list[tuple[str, str]]:
-    """对局中的加点和出装，下面附上大乱斗调整。"""
+def in_game_rows(guide: ChampionGuide, choice: BuildChoice = BuildChoice()) -> list[tuple[str, str]]:
+    """对局中的加点和出装（玩家选的那套，没选过就是最优那套），下面附上大乱斗调整。"""
     rows = []
     build = guide.build
     if build is None:
@@ -179,12 +254,17 @@ def in_game_rows(guide: ChampionGuide) -> list[tuple[str, str]]:
         if build.skills:
             best = build.skills[0]
             rows.append(("技能加点", _choice(best, " > ".join(best.names), base)))
-        core = build.core
+        core = chosen_core(build, choice)
         if core is not None:
             if core.starters is not None and core.starters.names:
                 rows.append(("出门装", _e(items_text(core.starters.names, " + ")) + sample_tag(core.starters)))
-            rows.append(("核心出装", _choice(core.items, items_text(core.items.names, " → "), base,
-                                             prefix=core.archetype_label)))
+            # 不是最优那套时写上是这一类里的第几套，玩家知道自己换过
+            label = core.archetype_label if core is build.core else f"{core.archetype_label} 第 {core.rank} 套"
+            toggle = build_toggle_html(build, choice)
+            rows.append(("核心出装", _choice(core.items, items_text(core.items.names, " → "), base, prefix=label)
+                         + (f"<br>{toggle}" if toggle else "")))
+            if choice.listing and len(build.cores) > 1:
+                rows.append(("", build_list_html(build, core, choice.listing)))
             if core.boots is not None and core.boots.names:
                 rows.append(("鞋子", _e(core.boots.names[0]) + sample_tag(core.boots)))
             later = [_e(o.names[0]) + sample_tag(o) for o in core.later if o.names]
@@ -352,6 +432,10 @@ class TierWindow(QWidget):
         self._detail.setObjectName("detail")
         self._detail.setWordWrap(True)
         self._detail.setTextFormat(Qt.TextFormat.RichText)
+        # 里面的链接（例如“更多出装”）点了在这个窗口里处理，不打开浏览器
+        self._detail.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
+        self._detail.setOpenExternalLinks(False)
+        self._detail.linkActivated.connect(self._on_detail_link)
         layout.addWidget(self._detail)
 
         self._footer = QLabel()
@@ -360,6 +444,8 @@ class TierWindow(QWidget):
 
         self.setFixedWidth(WIDTH)
         self._shown: Snapshot | None = None
+        # 对局中玩家选的出装：(英雄 id, 选择)。下次选人时清掉，换了英雄也不再用
+        self._build_choice: tuple[int, BuildChoice] = (0, BuildChoice())
         self.show_snapshot(Snapshot(False, "", "正在启动…"))
 
     def _make_chip(self) -> QFrame:
@@ -424,7 +510,12 @@ class TierWindow(QWidget):
     def _set_detail(self, heading: str, rows: list[tuple[str, str]]) -> None:
         self._heading.setText(heading)
         self._heading.setVisible(bool(heading and rows))
-        self._detail.setText(table_html(rows))
+        label_width = 0
+        if any(not label for label, _ in rows):   # 有占满两列的行（展开的出装列表）：左边一列按最长的小标题定宽
+            self._detail.ensurePolished()
+            metrics = self._detail.fontMetrics()
+            label_width = max(metrics.horizontalAdvance(label) for label, _ in rows if label) + 8
+        self._detail.setText(table_html(rows, label_width))
         self._detail.setVisible(bool(rows))
         self._line.setVisible(bool(rows) and self._rows_host.isVisibleTo(self))
 
@@ -433,9 +524,50 @@ class TierWindow(QWidget):
         tier = f"{guide.tier} 级 · " if guide.tier else ""
         self._status.setText(f"{tier}胜率 {_pct(guide.win_rate)}")
         self._set_rows(())
-        self._set_detail("", in_game_rows(guide))
+        self._set_detail("", in_game_rows(guide, self.build_choice))
+
+    @property
+    def build_choice(self) -> BuildChoice:
+        """现在这个英雄的出装选择（换了英雄就是默认的）。"""
+        guide = self._shown.guide if self._shown is not None else None
+        champion, choice = self._build_choice
+        return choice if guide is not None and guide.champion_id == champion else BuildChoice()
+
+    def _on_detail_link(self, href: str) -> None:
+        """点了小窗里的链接：展开 / 收起出装列表、切换流派、选一套出装。"""
+        guide = self._shown.guide if self._shown is not None else None
+        if self.mode != "in_game" or guide is None or guide.build is None:
+            return
+        if self._dragged:   # 按住链接拖动了小窗，松手时不算点
+            return
+        if not href.startswith(BUILD_LINK):
+            return
+        build, choice = guide.build, self.build_choice
+        current = chosen_core(build, choice)
+        action = href[len(BUILD_LINK):]
+        if action == "open":
+            choice = BuildChoice(choice.key, current.archetype if current else "")
+        elif action == "close":
+            choice = BuildChoice(choice.key)
+        elif action.startswith("type:"):
+            choice = BuildChoice(choice.key, action[len("type:"):])
+        elif action.startswith("pick:") and action[len("pick:"):].isdigit():
+            index = int(action[len("pick:"):])
+            if index < len(build.cores):
+                choice = BuildChoice(build.cores[index].key)   # 选好了就收起列表
+        self._build_choice = (guide.champion_id, choice)
+        self._show_in_game(guide)
+        self._refit()
+
+    def _refit(self) -> None:
+        """内容变了（例如展开了出装列表）：重新定高度，变高后不能超出屏幕下边。"""
+        self._fit()
+        if self.isVisible():
+            self.move(self._on_screen(self.pos()))
 
     def _show_champ_select(self, snap: Snapshot) -> None:
+        if snap.in_champ_select:   # 新的一局：上一局选的出装不再用
+            self._build_choice = (0, BuildChoice())
         self._title.setText("海克斯大乱斗 · 英雄强度")
         self._status.setText(snap.status)
         self._set_rows(snap.rows)

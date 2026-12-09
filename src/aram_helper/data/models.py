@@ -229,17 +229,29 @@ class OptionStat:
 
 @dataclass(frozen=True)
 class CoreBuild:
-    """ARAMKit 的“最优核心出装”：某一类出装（暴击、坦克……）里最好的一套。"""
+    """ARAMKit 的一套核心出装：某一类出装（暴击、坦克……）里的一套核心三件。
+
+    items.pick_rate 是这一类出装里有多少局出的是这一套（和 ARAMKit 网站一样）；
+    这一类出装本身占这个英雄多少局在 archetype_pick_rate。
+    """
 
     archetype: str                  # crit
     items: OptionStat               # 核心三件
     starters: OptionStat | None = None   # 出门装
     boots: OptionStat | None = None      # 鞋子（id 0 表示不买鞋）
     later: tuple[OptionStat, ...] = ()   # 核心之后常补的装备
+    rank: int = 1                        # 在这一类出装里排第几
+    archetype_win_rate: float | None = None
+    archetype_pick_rate: float | None = None
 
     @property
     def archetype_label(self) -> str:
         return ARCHETYPE_LABEL.get(self.archetype, self.archetype)
+
+    @property
+    def key(self) -> tuple[str, tuple[int, ...]]:
+        """认出“同一套出装”用（数据更新后排名可能变，流派和三件装备不变）。"""
+        return self.archetype, self.items.ids
 
 
 @dataclass(frozen=True)
@@ -248,7 +260,18 @@ class ChampionBuild:
     champion_win_rate: float | None
     summoners: tuple[OptionStat, ...] = ()
     skills: tuple[OptionStat, ...] = ()
-    core: CoreBuild | None = None
+    # 全部核心出装：按 ARAMKit 的流派排名，同一流派里再按这一套的排名；第一套就是“最优核心出装”
+    cores: tuple[CoreBuild, ...] = ()
+
+    @property
+    def core(self) -> CoreBuild | None:
+        """最优核心出装（ARAMKit 排第一的流派里排第一的一套）。"""
+        return self.cores[0] if self.cores else None
+
+    @property
+    def archetypes(self) -> tuple[str, ...]:
+        """有哪些流派，按 ARAMKit 的排名。"""
+        return tuple(dict.fromkeys(c.archetype for c in self.cores))
 
 
 

@@ -47,11 +47,17 @@ def few(option: OptionStat, games: int = 182) -> OptionStat:
     return dataclasses.replace(option, sample_count=games)
 
 
+def with_best_core(guide, **changes):
+    """把最优那套核心出装（cores 的第一套）改一改。"""
+    cores = guide.build.cores
+    best = dataclasses.replace(cores[0], **changes)
+    return dataclasses.replace(guide, build=dataclasses.replace(guide.build, cores=(best,) + cores[1:]))
+
+
 def test_in_game_rows_mark_low_sample_items(tw, guide):
     core = guide.build.core
     later = (core.later[0], OptionStat(("花晓之剑",), 0.665, 0.053, 182, (6621,)), core.later[1])
-    guide = dataclasses.replace(guide, build=dataclasses.replace(
-        guide.build, core=dataclasses.replace(core, boots=few(core.boots), later=later)))
+    guide = with_best_core(guide, boots=few(core.boots), later=later)
     rows = {label: plain(value) for label, value in tw.in_game_rows(guide)}
     assert rows["鞋子"].startswith("暴食胫甲 <span") and "样本少" in rows["鞋子"]
     assert "样本少" not in rows["出门装"] and "样本少" not in rows["核心出装"]
@@ -61,13 +67,22 @@ def test_in_game_rows_mark_low_sample_items(tw, guide):
 
 
 def test_low_sample_core_build_shows_how_few_games(tw, guide):
-    core = guide.build.core
-    guide = dataclasses.replace(guide, build=dataclasses.replace(
-        guide.build, core=dataclasses.replace(core, items=few(core.items, 57))))
+    guide = with_best_core(guide, items=few(guide.build.core.items, 57))
     rows = {label: plain(value) for label, value in tw.in_game_rows(guide)}
     assert "死亡之舞</b> <span" in rows["核心出装"] and "样本少" in rows["核心出装"]
     assert "仅 57 场" in rows["核心出装"]
     assert "仅" not in rows["技能加点"]
+
+
+def test_build_list_marks_low_sample_builds(tw, guide):
+    """“更多出装”展开后的列表里，样本少的那几套也标出来。"""
+    build = guide.build
+    second = dataclasses.replace(build.cores[1], items=few(build.cores[1].items, 120))
+    guide = dataclasses.replace(guide, build=dataclasses.replace(build, cores=(build.cores[0], second) + build.cores[2:]))
+    html = plain(tw.build_list_html(guide.build, guide.build.core, "crit"))
+    assert html.count("样本少") == 1 and "仅 120 场" in html
+    first_row, second_row = html.split("</tr>")[:2]
+    assert "样本少" not in first_row and "样本少" in second_row
 
 
 def test_champ_select_marks_low_sample_spells(tw, guide):
