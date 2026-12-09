@@ -666,7 +666,7 @@ class AramKitClient:
         )
 
     def champion_build(self, champion_id: int, dataset: str = "all") -> ChampionBuild:
-        """某英雄的召唤师技能、技能加点和最优核心出装（都按 ARAMKit 的排名，第一个最好）。"""
+        """某英雄的召唤师技能、技能加点和全部核心出装（都按 ARAMKit 的排名，第一个最好）。"""
         detail = self._stats(dataset, f"champion-details/{int(champion_id)}.json")
         champion_win_rate = ((detail.get("champion") or {}).get("stats") or {}).get("winRate")
         spell_names = self.summoner_spell_names()
@@ -698,24 +698,32 @@ class AramKitClient:
             for row in _ranked(detail.get("skills"))
             if row.get("order")
         )
-        core = None
-        archetypes = _ranked(((detail.get("builds") or {}).get("filtered") or {}).get("archetypes"))
-        profiles = _ranked(archetypes[0].get("profiles")) if archetypes else []
-        if profiles:
-            profile = profiles[0]
+
+        def core_build(archetype: dict[str, Any], profile: dict[str, Any]) -> CoreBuild:
             routes = _ranked(profile.get("routes"))
             route = routes[0] if routes else {}
             starters = _ranked(route.get("starters"))
             boots = _ranked(route.get("boots"))
             later = _ranked(route.get("laterItems"))
-            core = CoreBuild(
-                archetype=str(archetypes[0].get("key") or ""),
+            return CoreBuild(
+                archetype=str(archetype.get("key") or ""),
                 items=option(profile, ids_of(profile.get("itemSet")), item_names),
                 starters=option(starters[0], ids_of(starters[0].get("items")), item_names) if starters else None,
                 boots=option(boots[0], ids_of([boots[0].get("item")]), item_names) if boots else None,
                 later=tuple(option(row, ids_of([row.get("item")]), item_names) for row in later[:3]),
+                rank=int(profile.get("rank") or 0),
+                archetype_win_rate=archetype.get("winRate"),
+                archetype_pick_rate=archetype.get("pickRate"),
             )
-        return ChampionBuild(int(champion_id), champion_win_rate, summoners, skills, core)
+
+        # 和 ARAMKit 网站的“核心出装”一样：每个流派最多 5 套，流派按它的排名
+        cores = tuple(
+            core_build(archetype, profile)
+            for archetype in _ranked(((detail.get("builds") or {}).get("filtered") or {}).get("archetypes"))
+            for profile in _ranked(archetype.get("profiles"))
+            if ids_of(profile.get("itemSet"))
+        )
+        return ChampionBuild(int(champion_id), champion_win_rate, summoners, skills, cores)
 
     def augment_detail(self, augment_id: int, dataset: str = "all") -> dict[str, Any] | None:
         """某个海克斯的详情（和各装备、各海克斯一起时的胜率）。ARAMKit 没有这个海克斯的详情时返回 None。"""

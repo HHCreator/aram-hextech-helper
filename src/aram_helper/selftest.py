@@ -38,7 +38,8 @@ def _checks(report: list[str]) -> None:
     helper = HelperApp(app, start_worker=False)
     helper.on_snapshot(Snapshot(True, "ChampSelect", "选人中"))
     build = ChampionBuild(157, 0.5885, skills=(OptionStat(("E", "Q", "W"), 0.6189, 0.1712),),
-                          core=CoreBuild("crit", OptionStat(("毁坏仪式", "育恩塔尔荒野箭", "死亡之舞"), 0.6601, 0.246)))
+                          cores=(CoreBuild("crit", OptionStat(("毁坏仪式", "育恩塔尔荒野箭", "死亡之舞"), 0.6601, 0.246)),
+                                 CoreBuild("bruiser", OptionStat(("毁坏仪式", "破败王者之刃", "死亡之舞"), 0.6264, 0.8536))))
     guide = ChampionGuide(157, "亚索", "S", 0.5885, build=build)
     helper.on_snapshot(Snapshot(True, "InProgress", "对局进行中", locale="en_US", guide=guide))
     if helper.tier.mode != "in_game" or not helper.tier.isVisible():
