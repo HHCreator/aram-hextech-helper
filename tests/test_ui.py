@@ -315,27 +315,150 @@ def test_expanding_later_items_keeps_window_on_screen(qapp, window, guide_many_l
 
 
 def test_later_items_link_is_clickable_with_the_mouse(qapp, window, guide_many_later):
-    """小窗不抢焦点，但用鼠标点「展开全部」要能点到。"""
-    from PySide6.QtCore import QPoint, Qt
-    from PySide6.QtTest import QTest
+    """小窗不抢焦点，但用鼠标点「展开全部」「收起」要能点到。"""
+    from aram_helper.ui.tier_window import LATER_LESS, LATER_MORE, LATER_SHOWN
 
     window.show_snapshot(in_game_with(guide_many_later))
     window.show()
+    _click_link(qapp, window, LATER_MORE)
+    assert len(later_names(window)) == 18 and "收起" in window._detail.text()
+    _click_link(qapp, window, LATER_LESS)
+    assert len(later_names(window)) == LATER_SHOWN
+
+
+def test_later_items_follow_the_chosen_build(qapp, window, guide_many_later):
+    """换一套核心出装，补充装备跟着换成那一套的（收益率也和那一套的胜率比）；展开状态不变。"""
+    from aram_helper.ui.tier_window import LATER_MORE, chosen_core
+
+    window.show_snapshot(in_game_with(guide_many_later))
+    window.show()
+    _click_link(qapp, window, LATER_MORE)
+    build = guide_many_later.build
+    other = next(i for i, c in enumerate(build.cores) if c.archetype != build.core.archetype and c.later)
+    _click_link(qapp, window, "build:open")
+    _click_link(qapp, window, f"build:type:{build.cores[other].archetype}")
+    _click_link(qapp, window, f"build:pick:{other}")
+    core = chosen_core(build, window.build_choice)
+    assert core is build.cores[other]
+    detail = window._detail.text()
+    for option in core.later:
+        assert f"<td>{option.names[0]}" in detail
+    assert "千变者贾修" not in detail and "展开全部" not in detail
+    first = core.later[0]
+    assert f"{(first.win_rate - core.items.win_rate) * 100:+.1f}%" in detail
+
+
+def _link_point(label, href):
+    """链接在 QLabel 里的位置：在标签上逐点“移动鼠标”，看哪里报告悬停在这个链接上。"""
+    from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+
+    hovered = []
+    label.linkHovered.connect(hovered.append)
+    try:
+        for y in range(2, label.height(), 3):
+            for x in range(2, label.width(), 3):
+                hovered.clear()
+                pos = QPointF(x, y)
+                QtWidgets.QApplication.sendEvent(label, QMouseEvent(
+                    QEvent.Type.MouseMove, pos, label.mapToGlobal(pos),
+                    Qt.MouseButton.NoButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+                if href in hovered:
+                    return QPoint(x + 2, y + 2)
+    finally:
+        label.linkHovered.disconnect(hovered.append)
+    raise AssertionError(f"小窗里没有链接 {href}：{label.text()}")
+
+
+def _click_link(qapp, window, href):
+    """像玩家一样用鼠标左键点小窗里的链接。"""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
     qapp.processEvents()
-    label = window._detail
-    assert label.textInteractionFlags() & Qt.TextInteractionFlag.LinksAccessibleByMouse
-    clicked = []
-    label.linkActivated.connect(clicked.append)
-    # 链接在补充装备表格最后一行的左边；从下往上找到它（字体不同，位置会差几个像素）
-    for y in range(label.height() - 1, 0, -2):
-        for x in range(40, 160, 8):
-            QTest.mouseClick(label, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(x, y))
-            if clicked:
-                break
-        if clicked:
-            break
-    assert clicked == ["later:more"]
-    assert "收起" in label.text()
+    QTest.mouseClick(window._detail, Qt.MouseButton.LeftButton, pos=_link_point(window._detail, href))
+    qapp.processEvents()
+
+
+def test_in_game_more_builds_lets_player_pick_another_one(qapp, window, guide):
+    window.show_snapshot(in_game_with(guide))
+    window.move(400, 100)
+    window.show()
+    detail = window._detail.text()
+    assert "更多出装（共 3 套）" in detail and "流派" not in detail      # 默认收起，只显示最优那套
+    closed = window.height()
+
+    _click_link(qapp, window, "build:open")
+    detail = plain(window._detail.text())
+    assert window.build_choice.listing == "crit" and "收起" in detail
+    assert "流派：" in detail and "整个流派 · 胜率 62.1% · 选取 51.4%" in detail
+    assert "育恩塔尔荒野箭 → 毁坏仪式 → 无尽之刃" in detail and "胜率 63.6% · 选取 15.9%" in detail
+    assert "破败王者之刃" not in detail                                 # 战士那一类的在另一个分页
+    opened = window.height()
+    assert opened > closed
+
+    _click_link(qapp, window, "build:pick:1")
+    detail = plain(window._detail.text())
+    assert window.build_choice.listing == "" and "收起" not in detail     # 选好就收起
+    assert "育恩塔尔荒野箭 → 毁坏仪式 → 无尽之刃" in detail and "暴击 第 2 套 · 胜率 63.6%" in detail
+    # 出门装、鞋子、之后常补都换成这一套的
+    assert "增幅典籍 + 以太精魂" in detail and "狂战士胫甲" in detail and "幻影之舞" in detail
+    assert "灵巧披风" not in detail and "暴食胫甲" not in detail
+    assert window.height() < opened
+
+    _click_link(qapp, window, "build:open")
+    _click_link(qapp, window, "build:type:bruiser")
+    detail = plain(window._detail.text())
+    assert window.build_choice.listing == "bruiser" and "整个流派 · 胜率 61.6% · 选取 6.8%" in detail
+    assert "毁坏仪式 → 破败王者之刃 → 死亡之舞" in detail
+    _click_link(qapp, window, "build:pick:2")
+    assert "战士 第 1 套" in plain(window._detail.text())
+
+
+def test_picked_build_stays_for_this_game_only(qapp, window, guide):
+    import dataclasses
+
+    window.show_snapshot(in_game_with(guide))
+    window.show()
+    _click_link(qapp, window, "build:open")
+    _click_link(qapp, window, "build:pick:1")
+    window.show_snapshot(dataclasses.replace(in_game_with(guide), status="对局进行中 · 第 2 次选择"))
+    assert "暴击 第 2 套" in plain(window._detail.text())             # 每秒的刷新不会把选择冲掉
+
+    other = dataclasses.replace(guide, champion_id=84, name="阿卡丽")
+    window.show_snapshot(in_game_with(other))
+    assert "暴击 第 2 套" not in plain(window._detail.text())         # 换了英雄就用最优那套
+
+    window.show_snapshot(in_game_with(guide))
+    assert "暴击 第 2 套" in plain(window._detail.text())
+    window.show_snapshot(CHAMP_SELECT)                                 # 下一局
+    window.show_snapshot(in_game_with(guide))
+    assert "暴击 · 胜率 66.0%" in window._detail.text()
+
+
+def test_build_list_is_not_offered_with_a_single_build(window, guide):
+    import dataclasses
+
+    single = dataclasses.replace(guide.build, cores=guide.build.cores[:1])
+    window.show_snapshot(in_game_with(dataclasses.replace(guide, build=single)))
+    assert "更多出装" not in window._detail.text()
+    window._on_detail_link("build:open")                               # 就算收到也不展开
+    assert "流派" not in window._detail.text()
+
+
+def test_open_build_list_stays_on_screen(qapp, window, guide):
+    from PySide6.QtGui import QGuiApplication
+
+    window.show_snapshot(in_game_with(guide))
+    area = QGuiApplication.primaryScreen().availableGeometry()
+    window.show()
+    window.move(area.left() + 50, area.bottom() - window.height() + 1)    # 小窗贴着屏幕下边
+    qapp.processEvents()
+    _click_link(qapp, window, "build:open")
+    assert window.geometry().bottom() <= area.bottom()
+    for label in window.findChildren(QtWidgets.QLabel):
+        if label.isVisible() and label.wordWrap():
+            assert label.height() >= label.heightForWidth(label.width()), label.text()
 
 
 def test_in_game_without_build_data(window, guide):

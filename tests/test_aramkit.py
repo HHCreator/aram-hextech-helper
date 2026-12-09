@@ -186,6 +186,25 @@ def test_champion_build(fake):
     assert core.starters.names == ("灵巧披风", "增幅典籍", "增幅典籍")
     assert core.boots.names == ("暴食胫甲",)
     assert [o.names for o in core.later] == [("振奋盔甲",), ("饮血剑",)]
+    assert core.rank == 1 and core.archetype_win_rate == pytest.approx(0.6214)
+    assert core.archetype_pick_rate == pytest.approx(0.5144)
+
+
+def test_champion_build_lists_every_core_build(fake):
+    """“更多出装”用：每个流派的每一套核心出装都有，按流派排名、再按这一套的排名；每套带自己的出门装、鞋和后续装备。"""
+    build = fake.client().champion_build(YASUO)
+    assert [(c.archetype, c.rank) for c in build.cores] == [("crit", 1), ("crit", 2), ("bruiser", 1)]
+    assert build.core is build.cores[0]
+    assert build.archetypes == ("crit", "bruiser")
+    second = build.cores[1]
+    assert second.items.names == ("育恩塔尔荒野箭", "毁坏仪式", "无尽之刃")
+    assert second.items.win_rate == pytest.approx(0.6361) and second.items.pick_rate == pytest.approx(0.1587)
+    assert second.starters.names == ("增幅典籍", "以太精魂") and second.boots.names == ("狂战士胫甲",)
+    assert [o.names for o in second.later] == [("幻影之舞",), ("饮血剑",)]
+    assert second.key == ("crit", (3032, 123430, 3031))
+    bruiser = build.cores[2]
+    assert bruiser.archetype_label == "战士" and bruiser.archetype_pick_rate == pytest.approx(0.0678)
+    assert bruiser.items.names == ("毁坏仪式", "破败王者之刃", "死亡之舞")
 
 
 def test_champion_build_keeps_every_later_item(fake):
