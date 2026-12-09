@@ -228,10 +228,114 @@ def test_in_game_shows_build_and_skill_order(window, guide):
     assert "亚索" in window._title.text() and "S 级" in window._status.text()
     detail = window._detail.text()
     for text in ("E &gt; Q &gt; W", "灵巧披风 + 增幅典籍 ×2", "毁坏仪式 → 育恩塔尔荒野箭 → 死亡之舞", "暴击 · 胜率 66.0%",
-                 "暴食胫甲", "振奋盔甲、饮血剑", "风之障壁"):
+                 "暴食胫甲", "补充装备", "振奋盔甲", "饮血剑", "风之障壁"):
         assert text in detail
+    assert "展开全部" not in detail                          # 只有 2 件补充装备，不用展开
     assert window._rows.count() == 0
     assert window._footer.text() == "数据：ARAMKit 16.23"
+
+
+@pytest.fixture
+def guide_many_later(fake):
+    """亚索第一套出装有 18 件补充装备。"""
+    from aram_helper.game.guide import GuideBook
+
+    fake.add_later_items()
+    return GuideBook(fake.client()).guide(157)
+
+
+def later_names(window):
+    """小窗里列出来的补充装备。"""
+    detail = window._detail.text()
+    return [o.names[0] for o in window._shown.guide.build.core.later if f"<td>{o.names[0]}" in detail]
+
+
+def test_later_items_show_stats_relative_to_the_core_build(guide):
+    from aram_helper.ui.tier_window import later_items_html
+
+    html = later_items_html(guide.build.core)
+    for text in ("胜率", "选取率", "收益率", "<td>振奋盔甲</td>", "65.0%", "15.3%", "-1.1%", "4.7%", "-1.9%"):
+        assert text in html, text    # 收益率和网页一样是和核心出装的胜率比：64.95 - 66.01 = -1.1
+    assert "later:more" not in html
+
+
+def test_later_items_never_show_red_minus_zero(guide):
+    import dataclasses
+
+    from aram_helper.ui.tier_window import NERF_COLOR, later_items_html
+
+    core = guide.build.core
+    same = dataclasses.replace(core.later[0], win_rate=core.items.win_rate - 0.0004)
+    html = later_items_html(dataclasses.replace(core, later=(same,)))
+    assert "+0.0%" in html and "-0.0%" not in html and NERF_COLOR not in html
+
+
+def test_later_items_fold_and_expand(qapp, window, guide_many_later):
+    from aram_helper.ui.tier_window import LATER_LESS, LATER_MORE, LATER_SHOWN
+
+    window.show_snapshot(in_game_with(guide_many_later))
+    window.show()
+    qapp.processEvents()
+    assert later_names(window) == ["振奋盔甲", "饮血剑", "无尽之刃", "无穷饥渴", "幻影之舞", "千变者贾修"]
+    assert len(later_names(window)) == LATER_SHOWN
+    assert "展开全部 18 件" in window._detail.text() and f'href="{LATER_MORE}"' in window._detail.text()
+    folded = window.height()
+
+    window._detail.linkActivated.emit(LATER_MORE)            # 点「展开全部」
+    qapp.processEvents()
+    assert len(later_names(window)) == 18 and "三相之力" in later_names(window)
+    assert "收起" in window._detail.text() and "展开全部" not in window._detail.text()
+    assert window.height() > folded                           # 窗口跟着变高，内容没被截掉
+    assert window._detail.height() >= window._detail.heightForWidth(window._detail.width())
+
+    window.show_snapshot(Snapshot(True, "ChampSelect", "选人中"))
+    window.show_snapshot(in_game_with(guide_many_later))      # 下一局还是展开的
+    assert len(later_names(window)) == 18
+
+    window._detail.linkActivated.emit(LATER_LESS)            # 点「收起」
+    qapp.processEvents()
+    assert len(later_names(window)) == LATER_SHOWN and "展开全部 18 件" in window._detail.text()
+    assert window.height() == folded
+
+
+def test_expanding_later_items_keeps_window_on_screen(qapp, window, guide_many_later):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QGuiApplication
+
+    from aram_helper.ui.tier_window import LATER_MORE
+
+    window.show_snapshot(in_game_with(guide_many_later))
+    window.show()
+    area = QGuiApplication.primaryScreen().availableGeometry()
+    window.move(QPoint(area.left() + 50, area.bottom() + 1 - window.height()))   # 贴着屏幕下边
+    qapp.processEvents()
+    window._detail.linkActivated.emit(LATER_MORE)
+    qapp.processEvents()
+    assert window.geometry().bottom() <= area.bottom()
+
+
+def test_later_items_link_is_clickable_with_the_mouse(qapp, window, guide_many_later):
+    """小窗不抢焦点，但用鼠标点「展开全部」要能点到。"""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+
+    window.show_snapshot(in_game_with(guide_many_later))
+    window.show()
+    qapp.processEvents()
+    label = window._detail
+    assert label.textInteractionFlags() & Qt.TextInteractionFlag.LinksAccessibleByMouse
+    clicked = []
+    label.linkActivated.connect(clicked.append)
+    # 链接在补充装备表格最后一行的左边；从下往上找到它（字体不同，位置会差几个像素）
+    for y in range(label.height() - 1, 0, -2):
+        for x in range(40, 160, 8):
+            QTest.mouseClick(label, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(x, y))
+            if clicked:
+                break
+        if clicked:
+            break
+    assert clicked == ["later:more"]
+    assert "收起" in label.text()
 
 
 def test_in_game_without_build_data(window, guide):

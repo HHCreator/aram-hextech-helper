@@ -713,7 +713,7 @@ class AramKitClient:
                 items=option(profile, ids_of(profile.get("itemSet")), item_names),
                 starters=option(starters[0], ids_of(starters[0].get("items")), item_names) if starters else None,
                 boots=option(boots[0], ids_of([boots[0].get("item")]), item_names) if boots else None,
-                later=tuple(option(row, ids_of([row.get("item")]), item_names) for row in later[:3]),
+                later=tuple(option(row, ids_of([row.get("item")]), item_names) for row in later),
             )
         return ChampionBuild(int(champion_id), champion_win_rate, summoners, skills, core)
 

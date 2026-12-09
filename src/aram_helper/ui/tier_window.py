@@ -1,7 +1,7 @@
 """置顶小窗。
 
 - 选人时：这局能拿到的英雄和各自的 tier、大乱斗平衡调整；自己英雄的技能改动、召唤师技能和加点。
-- 对局中：自己英雄的技能加点和出装。
+- 对局中：自己英雄的技能加点和出装；补充装备默认列前几件，点「展开全部」看 ARAMKit 给的全部。
 
 独立的小窗口，不嵌入、不改动客户端和游戏；可以拖动；点它不会抢走游戏的焦点。
 点 – 缩成一个小按钮（挡视线时用），点一下小按钮就展开回原样；
@@ -18,7 +18,7 @@ from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtGui import QGuiApplication, QMouseEvent
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from aram_helper.data.models import ChampionBalance, OptionStat
+from aram_helper.data.models import ChampionBalance, CoreBuild, OptionStat
 from aram_helper.game.champ_select import TierRow
 from aram_helper.game.guide import ChampionGuide
 from aram_helper.game.watcher import IN_GAME_PHASES, Snapshot
@@ -133,6 +133,48 @@ def table_html(rows: list[tuple[str, str]]) -> str:
     return f'<table width="100%" cellspacing="0" cellpadding="0">{cells}</table>' if rows else ""
 
 
+# 补充装备：ARAMKit 每套核心出装给最多 20 件。小窗默认列前几件，点「展开全部」才全列出来
+LATER_SHOWN = 6
+LATER_MORE = "later:more"    # 小窗里链接的地址，点了由 TierWindow 处理
+LATER_LESS = "later:less"
+LINK_COLOR = "#7fb4ff"
+
+
+def _link(href: str, text: str) -> str:
+    return f'<a href="{href}" style="color:{LINK_COLOR}; text-decoration:none">{_e(text)}</a>'
+
+
+def later_items_html(core: CoreBuild, *, expanded: bool = False) -> str:
+    """补充装备的小表格（放在「补充装备」右边那一格）：第一行是列名 胜率 / 选取率 / 收益率，
+    下面每件一行，按 ARAMKit 的排名。装备名太长（8 个字以上的少数几件）会在名字那一列里换行。
+
+    收益率和 ARAMKit 网页一样，是和这套核心出装的胜率比（不是和英雄的平均胜率比）。
+    多于 LATER_SHOWN 件时，没展开只列前 LATER_SHOWN 件，最后一行是「展开全部 N 件」，展开后是「收起」。
+    """
+    options = [o for o in core.later if o.names]
+    if not options:
+        return ""
+    foldable = len(options) > LATER_SHOWN
+    shown = options if expanded or not foldable else options[:LATER_SHOWN]
+    base = core.items.win_rate
+    num = 'align="right" style="padding-left:5px; font-size:11px; white-space:nowrap"'
+    head = "".join(f'<td {num}>{_dim(t)}</td>' for t in ("胜率", "选取率", "收益率"))
+    rows = [f"<tr><td></td>{head}</tr>"]
+    for option in shown:
+        gain = option.gain(base)
+        points = None if gain is None else round(gain * 100, 1) or 0.0   # 不要显示成红色的 -0.0%
+        gain_text = "-" if points is None else (
+            f'<span style="color:{BUFF_COLOR if points >= 0 else NERF_COLOR}">{points:+.1f}%</span>')
+        rows.append(
+            f"<tr><td>{_e(option.names[0])}</td><td {num}>{_pct(option.win_rate)}</td>"
+            f"<td {num}>{_pct(option.pick_rate)}</td><td {num}>{gain_text}</td></tr>"
+        )
+    if foldable:
+        link = _link(LATER_LESS, "收起 ▴") if expanded else _link(LATER_MORE, f"展开全部 {len(options)} 件 ▾")
+        rows.append(f'<tr><td colspan="4" style="padding-top:2px; font-size:11px">{link}</td></tr>')
+    return f'<table width="100%" cellspacing="0" cellpadding="0">{"".join(rows)}</table>'
+
+
 def champ_select_rows(guide: ChampionGuide) -> list[tuple[str, str]]:
     """选人时自己英雄的详情：技能改动、召唤师技能、技能加点。"""
     rows = []
@@ -152,8 +194,8 @@ def champ_select_rows(guide: ChampionGuide) -> list[tuple[str, str]]:
     return rows
 
 
-def in_game_rows(guide: ChampionGuide) -> list[tuple[str, str]]:
-    """对局中的加点和出装，下面附上大乱斗调整。"""
+def in_game_rows(guide: ChampionGuide, *, later_expanded: bool = False) -> list[tuple[str, str]]:
+    """对局中的加点和出装，下面附上大乱斗调整。later_expanded：补充装备是不是全部列出来。"""
     rows = []
     build = guide.build
     if build is None:
@@ -171,9 +213,9 @@ def in_game_rows(guide: ChampionGuide) -> list[tuple[str, str]]:
                                              prefix=core.archetype_label)))
             if core.boots is not None and core.boots.names:
                 rows.append(("鞋子", _e(core.boots.names[0])))
-            later = [o.names[0] for o in core.later if o.names]
+            later = later_items_html(core, expanded=later_expanded)
             if later:
-                rows.append(("之后常补", _e("、".join(later))))
+                rows.append(("补充装备", later))
     if guide.balance.modifiers:
         rows.append(("大乱斗调整", modifiers_html(guide.balance)))
     if guide.balance.ability_changes:
@@ -278,6 +320,7 @@ class TierWindow(QWidget):
         self._press_at: QPoint | None = None
         self._dragged = False
         self._collapsed = False
+        self._later_expanded = False   # 补充装备全部列出来；点过一次就一直这样，直到点「收起」
 
         panel = QFrame(self)
         panel.setObjectName("panel")
@@ -336,6 +379,7 @@ class TierWindow(QWidget):
         self._detail.setObjectName("detail")
         self._detail.setWordWrap(True)
         self._detail.setTextFormat(Qt.TextFormat.RichText)
+        self._detail.linkActivated.connect(self._on_detail_link)
         layout.addWidget(self._detail)
 
         self._footer = QLabel()
@@ -417,7 +461,19 @@ class TierWindow(QWidget):
         tier = f"{guide.tier} 级 · " if guide.tier else ""
         self._status.setText(f"{tier}胜率 {_pct(guide.win_rate)}")
         self._set_rows(())
-        self._set_detail("", in_game_rows(guide))
+        self._set_detail("", in_game_rows(guide, later_expanded=self._later_expanded))
+
+    def _on_detail_link(self, href: str) -> None:
+        """点了小窗里的链接：补充装备的「展开全部」/「收起」。"""
+        if href not in (LATER_MORE, LATER_LESS):
+            return
+        self._later_expanded = href == LATER_MORE
+        if self.mode != "in_game":
+            return
+        self._show_in_game(self._shown.guide)
+        self._fit()
+        # 变高了可能伸出屏幕下边，往上挪回来
+        self.move(self._on_screen(self.pos()))
 
     def _show_champ_select(self, snap: Snapshot) -> None:
         self._title.setText("海克斯大乱斗 · 英雄强度")
