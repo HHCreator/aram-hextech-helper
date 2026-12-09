@@ -2526,6 +2526,92 @@
          ]
         }
        ]
+      },
+      {
+       "rank": 2,
+       "sampleCount": 263840,
+       "pickRate": 0.1587,
+       "winRate": 0.6361,
+       "itemSet": [
+        {
+         "id": 3032
+        },
+        {
+         "id": 123430
+        },
+        {
+         "id": 3031
+        }
+       ],
+       "routes": [
+        {
+         "rank": 1,
+         "sampleCount": 120392,
+         "pickRate": 0.4563,
+         "winRate": 0.6372,
+         "purchaseOrder": [
+          {
+           "id": 3032
+          },
+          {
+           "id": 123430
+          },
+          {
+           "id": 3031
+          }
+         ],
+         "starters": [
+          {
+           "rank": 1,
+           "sampleCount": 21843,
+           "pickRate": 0.3812,
+           "winRate": 0.6431,
+           "items": [
+            {
+             "id": 1052
+            },
+            {
+             "id": 3113
+            }
+           ]
+          }
+         ],
+         "boots": [
+          {
+           "rank": 1,
+           "sampleCount": 30512,
+           "pickRate": 0.3311,
+           "winRate": 0.6488,
+           "item": {
+            "id": 3006
+           },
+           "kind": "boots"
+          }
+         ],
+         "laterItems": [
+          {
+           "rank": 1,
+           "sampleCount": 9120,
+           "pickRate": 0.0998,
+           "winRate": 0.6392,
+           "item": {
+            "id": 3046
+           },
+           "kind": "later"
+          },
+          {
+           "rank": 2,
+           "sampleCount": 15213,
+           "pickRate": 0.1665,
+           "winRate": 0.6301,
+           "item": {
+            "id": 3072
+           },
+           "kind": "later"
+          }
+         ]
+        }
+       ]
       }
      ]
     },
