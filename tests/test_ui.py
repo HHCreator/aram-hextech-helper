@@ -284,6 +284,9 @@ def test_later_items_fold_and_expand(qapp, window, guide_many_later):
     window._detail.linkActivated.emit(LATER_MORE)            # 点「展开全部」
     qapp.processEvents()
     assert len(later_names(window)) == 18 and "三相之力" in later_names(window)
+    # 收集者（161 场）、三相之力（57 场）样本少，名称后面有标记；默认的前 6 件都不少
+    expanded = plain(window._detail.text())
+    assert expanded.count("样本少") == 2 and "<td>三相之力 <span" in expanded
     assert "收起" in window._detail.text() and "展开全部" not in window._detail.text()
     assert window.height() > folded                           # 窗口跟着变高，内容没被截掉
     assert window._detail.height() >= window._detail.heightForWidth(window._detail.width())

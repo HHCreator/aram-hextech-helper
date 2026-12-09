@@ -6,8 +6,10 @@ from dataclasses import dataclass, field
 
 RARITY_LABEL = {"prismatic": "棱彩", "gold": "黄金", "silver": "白银"}
 
-# ARAMKit 对海克斯的统计在样本太少时波动很大；低于这个样本量的数据仍然返回，但打上标记。
-MIN_AUGMENT_SAMPLE = 200
+# 样本太少时胜率波动很大：少于这么多场的数据仍然显示，但标上“样本少”。
+# 和 ARAMKit 网站的默认设置一样（显示设置 → 低样本过滤：少于 200 场；没有场次的不算）。
+LOW_SAMPLE_GAMES = 200
+MIN_AUGMENT_SAMPLE = LOW_SAMPLE_GAMES
 
 
 @dataclass(frozen=True)
@@ -212,6 +214,11 @@ class OptionStat:
     pick_rate: float | None
     sample_count: int | None = None
     ids: tuple[int, ...] = ()       # 召唤师技能或装备的 id（技能加点没有）
+
+    @property
+    def low_sample(self) -> bool:
+        """样本太少（少于 LOW_SAMPLE_GAMES 场），和 ARAMKit 网站上打“!”低样本警告的是同一批。"""
+        return self.sample_count is not None and self.sample_count < LOW_SAMPLE_GAMES
 
     def gain(self, champion_win_rate: float | None) -> float | None:
         """比这个英雄的平均胜率高多少（ARAMKit 叫“收益率”）。"""

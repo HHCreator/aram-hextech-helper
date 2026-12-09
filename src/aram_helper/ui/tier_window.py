@@ -37,6 +37,8 @@ SOURCE_COLORS = {"mine": "#ffd166", "bench": "#9ad1ff", "teammate": "#c7c7d1"}
 BUFF_COLOR = "#3ec28f"
 NERF_COLOR = "#ff6b6b"
 DIM_COLOR = "#9aa3b5"
+# “样本少”标记的颜色，和 ARAMKit 网站上低样本警告的琥珀色一样
+SAMPLE_COLOR = "#d7a349"
 LINK_COLOR = "#7fb8ff"
 WIDTH = 312
 # 英雄列表每行下面那一小行用简称，一行放得下
@@ -107,8 +109,20 @@ def items_text(names: tuple[str, ...], sep: str) -> str:
     return sep.join(parts)
 
 
+def sample_tag(option: OptionStat | None) -> str:
+    """样本太少（少于 LOW_SAMPLE_GAMES 场）时，接在名称后面的琥珀色小字「样本少」；否则是空字符串。
+
+    和 ARAMKit 网站一样：出门装、鞋子、补充装备、核心出装、召唤师技能、加点，样本少的都标出来，
+    提醒这条数据（尤其是排得靠前的高胜率）可能只是运气，别太当真。
+    """
+    if option is None or not option.low_sample:
+        return ""
+    # 不换行空格：标记不会和前面的名称分到两行
+    return f'&nbsp;<span style="color:{SAMPLE_COLOR}; font-size:10px">{_keep("样本少")}</span>'
+
+
 def stat_html(option: OptionStat, champion_win_rate: float | None, *, prefix: str = "") -> str:
-    """一种选择的胜率、选取率，以及比这个英雄的平均胜率高（绿）或低（红）多少。"""
+    """一种选择的胜率、选取率，以及比这个英雄的平均胜率高（绿）或低（红）多少；样本少时再写上只有几场。"""
     parts = [prefix] if prefix else []
     parts.append(f"胜率 {_pct(option.win_rate)}")
     if option.pick_rate is not None:
@@ -118,12 +132,14 @@ def stat_html(option: OptionStat, champion_win_rate: float | None, *, prefix: st
     if gain is not None:
         color = BUFF_COLOR if gain >= 0 else NERF_COLOR
         text += f' · <span style="color:{color}">{gain * 100:+.1f}%</span>'
+    if option.low_sample:
+        text += f' · <span style="color:{SAMPLE_COLOR}">{_keep(f"仅 {option.sample_count} 场")}</span>'
     return _dim(text, 11)
 
 
 def _choice(option: OptionStat, value: str, base: float | None, prefix: str = "") -> str:
-    """加粗的推荐，下面一行小字是它的数据。"""
-    return f"<b>{_e(value)}</b><br>{stat_html(option, base, prefix=prefix)}"
+    """加粗的推荐（样本少时后面标出来），下面一行小字是它的数据。"""
+    return f"<b>{_e(value)}</b>{sample_tag(option)}<br>{stat_html(option, base, prefix=prefix)}"
 
 
 def table_html(rows: list[tuple[str, str]], label_width: int = 0) -> str:
@@ -203,7 +219,8 @@ def build_list_html(build: ChampionBuild, current: CoreBuild, listing: str) -> s
         mark, name = ("✓", f"<b>{_e(_core_name(core))}</b>") if core is current else \
             ("", _link(f"{BUILD_LINK}pick:{index}", _e(_core_name(core))))
         rows.append(f'<tr><td valign="top" width="16" style="color:{BUFF_COLOR}">{mark}</td>'
-                    f'<td valign="top" style="padding-bottom:3px">{name}<br>{stat_html(core.items, base)}</td></tr>')
+                    f'<td valign="top" style="padding-bottom:3px">{name}{sample_tag(core.items)}<br>'
+                    f'{stat_html(core.items, base)}</td></tr>')
     parts.append(f'<table cellspacing="0" cellpadding="0" style="margin-top:3px">{"".join(rows)}</table>')
     return "<br>".join(parts[:-1]) + parts[-1]
 
@@ -219,6 +236,7 @@ def later_items_html(core: CoreBuild, *, expanded: bool = False) -> str:
     下面每件一行，按 ARAMKit 的排名。装备名太长（8 个字以上的少数几件）会在名字那一列里换行。
 
     收益率和 ARAMKit 网页一样，是和这套核心出装的胜率比（不是和英雄的平均胜率比）。
+    样本少的装备名后面有「样本少」（sample_tag），排得靠前也别太当真。
     多于 LATER_SHOWN 件时，没展开只列前 LATER_SHOWN 件，最后一行是「展开全部 N 件」，展开后是「收起」。
     """
     options = [o for o in core.later if o.names]
@@ -236,7 +254,7 @@ def later_items_html(core: CoreBuild, *, expanded: bool = False) -> str:
         gain_text = "-" if points is None else (
             f'<span style="color:{BUFF_COLOR if points >= 0 else NERF_COLOR}">{points:+.1f}%</span>')
         rows.append(
-            f"<tr><td>{_e(option.names[0])}</td><td {num}>{_pct(option.win_rate)}</td>"
+            f"<tr><td>{_e(option.names[0])}{sample_tag(option)}</td><td {num}>{_pct(option.win_rate)}</td>"
             f"<td {num}>{_pct(option.pick_rate)}</td><td {num}>{gain_text}</td></tr>"
         )
     if foldable:
@@ -280,7 +298,7 @@ def in_game_rows(guide: ChampionGuide, choice: BuildChoice = BuildChoice(), *,
         core = chosen_core(build, choice)
         if core is not None:
             if core.starters is not None and core.starters.names:
-                rows.append(("出门装", _e(items_text(core.starters.names, " + "))))
+                rows.append(("出门装", _e(items_text(core.starters.names, " + ")) + sample_tag(core.starters)))
             # 不是最优那套时写上是这一类里的第几套，玩家知道自己换过
             label = core.archetype_label if core is build.core else f"{core.archetype_label} 第 {core.rank} 套"
             toggle = build_toggle_html(build, choice)
@@ -289,7 +307,7 @@ def in_game_rows(guide: ChampionGuide, choice: BuildChoice = BuildChoice(), *,
             if choice.listing and len(build.cores) > 1:
                 rows.append(("", build_list_html(build, core, choice.listing)))
             if core.boots is not None and core.boots.names:
-                rows.append(("鞋子", _e(core.boots.names[0])))
+                rows.append(("鞋子", _e(core.boots.names[0]) + sample_tag(core.boots)))
             later = later_items_html(core, expanded=later_expanded)
             if later:
                 rows.append(("补充装备", later))
