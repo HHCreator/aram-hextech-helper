@@ -336,7 +336,7 @@ def test_prepare_downloads_checks_and_self_tests(tmp_path):
     gh = FakeGitHub()
     app = tmp_path / "app"
     (app / "_update" / "old").mkdir(parents=True)   # 上次没弄完留下的
-    (app / "_update" / "old" / "junk").write_text("x")
+    (app / "_update" / "old" / "junk").write_text("x", encoding="utf-8")
     stages, tested, signed = [], [], []
 
     def fake_self_test(exe, report, **kwargs):
@@ -386,7 +386,7 @@ def test_prepare_cancelled_removes_everything(tmp_path):
 def test_prepare_explains_a_folder_that_cannot_be_written(tmp_path):
     gh = FakeGitHub()
     app = tmp_path / "app"
-    app.write_text("不是文件夹")   # 在它下面建 _update 会失败，就像 Program Files 里没有权限
+    app.write_text("not a folder", encoding="utf-8")   # 在它下面建 _update 会失败，就像 Program Files 里没有权限
     with gh.client() as http, pytest.raises(UpdateError, match="不能写入") as info:
         update.prepare(_release(gh), app, http=http, self_test=lambda *a, **k: None)
     assert "管理员" in str(info.value)
@@ -555,7 +555,7 @@ def test_take_updated_from_clears_the_variable(monkeypatch):
 
 def test_clean_removes_the_update_folder(tmp_path):
     (tmp_path / "_update" / "new" / "_internal").mkdir(parents=True)
-    (tmp_path / "keep.txt").write_text("x")
+    (tmp_path / "keep.txt").write_text("x", encoding="utf-8")
     assert update.clean(tmp_path)
     assert not (tmp_path / "_update").exists() and (tmp_path / "keep.txt").exists()
     assert update.clean(tmp_path)
