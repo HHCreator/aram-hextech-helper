@@ -583,6 +583,69 @@ def test_script_stays_inside_the_app_folder():
     assert f"$env:{update.ENV_UPDATED_FROM}" in script
 
 
+SMART_DOUBLE = "\u201c\u201d\u201e"   # “ ” „
+SMART_SINGLE = "\u2018\u2019\u201a\u201b"   # ‘ ’ ‚ ‛
+
+
+def smart_quote_problems(text: str) -> list[tuple[int, str]]:
+    """PowerShell 把中文双引号“”当成英文双引号、中文单引号‘’当成英文单引号：写在同一种字符串里会把字符串提前截断
+    （2026-12-10 更新脚本就因为这个在 Windows 上解析失败）。返回出问题的 (行号, 行)。"""
+    problems = []
+    state = None   # None：不在字符串里；'"' / "'"：在哪种字符串里（字符串可以跨行）
+    in_block = False
+    for no, line in enumerate(text.splitlines(), 1):
+        i = 0
+        while i < len(line):
+            ch = line[i]
+            if in_block:
+                if line.startswith("#>", i):
+                    in_block = False
+                    i += 1
+            elif state is None:
+                if line.startswith("<#", i):
+                    in_block = True
+                    i += 1
+                elif ch == "#":
+                    break
+                elif ch in "\"'":
+                    state = ch
+            elif state == '"':
+                if ch == "`":
+                    i += 1
+                elif ch == '"':
+                    state = None
+                elif ch in SMART_DOUBLE:
+                    problems.append((no, line.strip()))
+            elif ch == "'":
+                state = None
+            elif ch in SMART_SINGLE:
+                problems.append((no, line.strip()))
+            i += 1
+    return list(dict.fromkeys(problems))   # 一行只报一次
+
+
+def test_smart_quote_checker_finds_the_real_bug():
+    bad = 'Show-Box ("恢复了。" +\n          "再点一次\u201c检查更新\u201d。") \'Warning\''
+    assert smart_quote_problems(bad) == [(2, '"再点一次\u201c检查更新\u201d。") \'Warning\'')]
+    good = "$t = '再点一次\u201c检查更新\u201d'  # 注释里\u201c随便\u201d写\n<# 块注释 \u201c也行\u201d #>\nShow-Box \"$t`n\""
+    assert smart_quote_problems(good) == []
+
+
+@pytest.mark.parametrize("script", sorted([*ROOT.glob("src/aram_helper/assets/*.ps1"), *ROOT.glob("packaging/*.ps1")]),
+                         ids=lambda p: p.name)
+def test_powershell_strings_have_no_smart_quotes(script):
+    assert smart_quote_problems(script.read_text(encoding="utf-8-sig")) == []
+
+
+@pytest.mark.parametrize("script", sorted([*ROOT.glob("src/aram_helper/assets/*.ps1"), *ROOT.glob("packaging/*.ps1")]),
+                         ids=lambda p: p.name)
+def test_powershell_variables_are_not_glued_to_chinese(script):
+    """PowerShell 的变量名可以有中文：\"$name的\" 会被当成变量 $name的，要写成 \"$($name)的\"。"""
+    glued = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*(?=[\u3400-\u9fff\uf900-\ufaff])")
+    lines = script.read_text(encoding="utf-8-sig").splitlines()
+    assert [line for line in lines if not line.lstrip().startswith("#") and glued.search(line)] == []
+
+
 def test_uninstaller_removes_leftover_update_folder():
     assert "Join-Path $AppDir '_update'" in UNINSTALL.read_text(encoding="utf-8-sig")
 

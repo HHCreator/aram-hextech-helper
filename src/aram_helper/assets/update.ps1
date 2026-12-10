@@ -13,6 +13,7 @@
 退出码：0 更新完成；2 文件夹或新版本不对，什么都没动；3 程序一直没退出，什么都没动；
         4 更新失败，已经恢复原来的版本；5 更新失败，恢复时也出了问题（旧文件留在 _update\old）。
 这个文件必须保存成带 BOM 的 UTF-8，Windows PowerShell 5.1 才能读对里面的中文。
+中文引号“”只能写在单引号字符串或注释里：PowerShell 把它们当成英文双引号，写在双引号字符串里会把字符串提前截断。
 #>
 param(
     [Parameter(Mandatory = $true)][string]$AppDir,
@@ -31,6 +32,7 @@ $ExeName = 'AramHexHelper.exe'
 $ProcessName = 'AramHexHelper'
 $AppTitle = '海克斯大乱斗助手'
 $ReleasesUrl = 'https://github.com/HHCreator/aram-hextech-helper/releases/latest'
+$TryAgain = '可以在程序里再点一次“检查更新”，或者到下载页手动下载：'
 
 function Show-Box([string]$Text, [string]$Icon = 'Information') {
     if ($Silent) {
@@ -85,7 +87,7 @@ $IsOurs = (Test-Path -LiteralPath $ExePath -PathType Leaf) -or
 $NewReady = (Test-Path -LiteralPath (Join-Path $NewDir $ExeName) -PathType Leaf) -and
             (Test-Path -LiteralPath (Join-Path $NewDir '_internal\aram_helper') -PathType Container)
 if (-not $IsOurs -or -not $NewReady) {
-    Show-Box "没找到要更新的程序或者下载好的新版本，什么都没动：`n$AppDir`n`n可以在程序里再点一次“检查更新”，或者到下载页手动下载：`n$ReleasesUrl" 'Warning'
+    Show-Box "没找到要更新的程序或者下载好的新版本，什么都没动：`n$AppDir`n`n$TryAgain`n$ReleasesUrl" 'Warning'
     Finish 2
 }
 
@@ -113,7 +115,8 @@ foreach ($proc in (Get-OurProcesses)) {
 }
 if ((Get-OurProcesses).Count -gt 0) {
     try { Remove-Item -LiteralPath $UpdateDir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
-    Show-Box "$AppTitle 一直没有退出，没有更新，原来的版本照常能用。`n可以先从托盘菜单退出助手，再打开它点一次“检查更新”。" 'Warning'
+    Show-Box ("$AppTitle 一直没有退出，没有更新，原来的版本照常能用。`n" +
+              '可以先从托盘菜单退出助手，再打开它点一次“检查更新”。') 'Warning'
     Finish 3
 }
 
@@ -213,7 +216,7 @@ for ($i = $MovedOld.Count - 1; $i -ge 0; $i--) {
 if ($RollbackProblems.Count -eq 0) {
     [void](Remove-WithRetry $UpdateDir)
     Show-Box ("没能更新到 $Target，已经恢复成原来的版本，可以照常使用。`n`n原因：$Failure`n`n" +
-              "可以重启电脑后再点一次“检查更新”，或者到下载页手动下载：`n$ReleasesUrl") 'Warning'
+              "可以重启电脑后再试一次。$TryAgain`n$ReleasesUrl") 'Warning'
     Start-App
     Finish 4
 }

@@ -100,7 +100,7 @@ Check (-not (Test-In $appA '_update')) 'A 的 _update 删掉了'
 $deadline = (Get-Date).AddSeconds(30)
 $launched = @()
 while ((Get-Date) -lt $deadline) {
-    $launched = Get-ProcessesFrom $exeA
+    $launched = @(Get-ProcessesFrom $exeA | Where-Object { $_.Id -ne $procA.Id })   # 不算被关掉的旧版本
     if ($launched.Count -gt 0) { break }
     Start-Sleep -Milliseconds 500
 }
