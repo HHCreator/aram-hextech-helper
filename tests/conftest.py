@@ -20,6 +20,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from aram_helper import i18n
 from aram_helper.data import AramKitClient
 
 FIXTURES = Path(__file__).parent / "fixtures" / "aramkit"
@@ -115,6 +116,16 @@ class FakeAramKit:
             for rank, item, n, pr, wr in MORE_LATER_ITEMS
         ]
         self.routes[path] = detail
+
+
+@pytest.fixture(autouse=True)
+def chinese_ui():
+    """每个测试都从中文界面开始，结束后恢复：有的测试会走程序入口（i18n.init() 按系统语言定），
+    英文系统上（比如 GitHub Actions）会把后面测试的界面变成英文。"""
+    i18n.set_language(i18n.ZH)
+    yield
+    i18n.set_language(i18n.ZH)
+    i18n._initialized = False
 
 
 @pytest.fixture
