@@ -44,6 +44,7 @@ from PIL import Image, ImageStat
 from aram_helper.data import AramKitClient, AramKitError, AugmentIndex, name_locale_for
 from aram_helper.data.models import AugmentRating, CardSynergy
 from aram_helper.game.live_client import LiveClient, champion_id_from_key
+from aram_helper.i18n import N_, sep, tr
 from aram_helper.vision.augment_detector import (
     TITLE_BAND,
     DetectedCard,
@@ -96,10 +97,11 @@ _THUMB = (32, 8)
 SLOT_UPSCALE = 2.0
 MAX_SLOT_SCALE = 3.0
 # 不知道游戏语言时，同时认这几种语言的名称
-FALLBACK_NAME_LOCALES = ("zh-TW", "en-US")
+FALLBACK_NAME_LOCALES = ("zh-CN", "zh-TW", "en-US")
 # 默认的文字识别模型只认得中文和英文
 OCR_READABLE_LOCALES = ("zh-CN", "zh-TW", "en-US")
-LOCALE_LABEL = {"zh-CN": "简体中文", "zh-TW": "繁体中文", "en-US": "英文", "ja-JP": "日文", "ko-KR": "韩文", "pt-BR": "葡萄牙文"}
+LOCALE_LABEL = {"zh-CN": N_("简体中文"), "zh-TW": N_("繁体中文"), "en-US": N_("英文"), "ja-JP": N_("日文"),
+                "ko-KR": N_("韩文"), "pt-BR": N_("葡萄牙文")}
 # 截图里最亮的像素都不超过这个值，就认为截到的是黑屏（独占全屏时常见）
 BLACK_FRAME_MAX = 16
 # 选择界面开着时，身上的装备最多隔这么久问一次游戏（死了可以买东西）
@@ -109,7 +111,7 @@ CARD_TOP, CARD_BOTTOM = 0.12, 0.88
 # 一张卡左右最多占游戏画面宽度的多少（从卡片中间算起，三张卡时大约是 0.1）
 CARD_HALF_WIDTH = 0.1
 # 主窗口里关掉了海克斯评级时显示的说明
-OFF_NOTE = "已关闭（主窗口里勾选“对局中在海克斯卡片上显示评级”后开始识别）"
+OFF_NOTE = N_("已关闭（主窗口里勾选“对局中在海克斯卡片上显示评级”后开始识别）")
 
 
 class DaemonExecutor:
@@ -290,18 +292,16 @@ class AugmentWatcher:
                 self._engine = self._make_engine()
             except OcrUnavailable as exc:
                 self._engine_error = str(exc)
-                logger.warning("文字识别不可用：%s", exc)
+                logger.warning(tr("文字识别不可用：%s"), exc)
             else:
-                logger.info("文字识别引擎已加载：%s（%.1f 秒）", self._engine.name, time.monotonic() - started)
+                logger.info(tr("文字识别引擎已加载：%s（%.1f 秒）"), self._engine.name, time.monotonic() - started)
         return self._engine
 
-    @staticmethod
-    def _name_locales(game_locale: str) -> tuple[str, ...]:
-        """除了中文名称以外，还要认哪些语言的名称。"""
+    def _name_locales(self, game_locale: str) -> tuple[str, ...]:
+        """除了界面语言的名称（数据客户端用的那种）以外，还要认哪些语言的名称：游戏用的那种。"""
         wanted = name_locale_for(game_locale)
-        if wanted is None:
-            return FALLBACK_NAME_LOCALES
-        return () if wanted == "zh-CN" else (wanted,)
+        locales = FALLBACK_NAME_LOCALES if wanted is None else (wanted,)
+        return tuple(loc for loc in locales if loc != self._aramkit.locale)
 
     def _ensure_index(self, game_locale: str) -> AugmentIndex:
         key = (self._aramkit.version().version, self._name_locales(game_locale))
@@ -312,13 +312,14 @@ class AugmentWatcher:
                 try:
                     names = self._aramkit.augment_names(locale)
                 except AramKitError as exc:
-                    logger.warning("读取 %s 海克斯名称失败：%s", locale, exc)
+                    logger.warning(tr("读取 %s 海克斯名称失败：%s"), locale, exc)
                     continue
                 extra.extend((name, catalog[aid]) for aid, name in names.items() if aid in catalog)
             self._index = AugmentIndex(catalog.values(), extra)
             self._index_key = key
-            langs = "、".join(LOCALE_LABEL.get(loc, loc) for loc in ("zh-CN", *key[1]))
-            logger.info("海克斯名称已加载：%d 个（%s）", len(self._index), langs)
+            langs = sep().join(tr(LOCALE_LABEL[loc]) if loc in LOCALE_LABEL else loc
+                               for loc in (self._aramkit.locale, *key[1]))
+            logger.info(tr("海克斯名称已加载：%d 个（%s）"), len(self._index), langs)
         return self._index
 
     def _champion(self, hint: int) -> int:
@@ -349,7 +350,7 @@ class AugmentWatcher:
             self._level_error = ""
         except Exception as exc:  # 查不到等级不影响识别
             if str(exc) != self._level_error:   # 同样的错误只记一次
-                logger.info("查询等级失败：%s", exc)
+                logger.info(tr("查询等级失败：%s"), exc)
                 self._level_error = str(exc)
             level = None
         self._level_value, self._level_at = level, self._clock()
@@ -403,8 +404,8 @@ class AugmentWatcher:
         self._picks_done = self._screen_stage - 1
         if self._screen_stage > previous_stage and picked in picked_from and picked not in self._chosen:
             self._chosen.append(picked)
-            logger.info("上一次选的海克斯（按鼠标位置推测）：%s", self._augment_name(picked))
-        logger.info("第 %d 次选择海克斯%s", self._screen_stage, f"（{level} 级）" if level else "")
+            logger.info(tr("上一次选的海克斯（按鼠标位置推测）：%s"), self._augment_name(picked))
+        logger.info(tr("第 %d 次选择海克斯%s"), self._screen_stage, tr("（{level} 级）", level=level) if level else "")
         return self._screen_stage
 
     # ---- 联动 -----------------------------------------------------------
@@ -430,7 +431,7 @@ class AugmentWatcher:
                     self._live = self._make_live_client()
                 items = self._live.active_items()
             except Exception as exc:  # 问不到装备不影响识别
-                logger.info("查询装备失败：%s", exc)
+                logger.info(tr("查询装备失败：%s"), exc)
                 items = None
             if items is not None:
                 self._owned = tuple(sorted(set(items)))
@@ -459,7 +460,7 @@ class AugmentWatcher:
             result = future.result()
         except Exception as exc:
             if str(exc) != self._syn_error:
-                logger.warning("海克斯联动数据加载失败：%s", exc)
+                logger.warning(tr("海克斯联动数据加载失败：%s"), exc)
                 self._syn_error = str(exc)
             return {}
         self._syn_error = ""
@@ -488,11 +489,11 @@ class AugmentWatcher:
         snap = self._poll(champion_hint, locale)
         if snap.note != self._last_note:
             if snap.note:
-                logger.info("海克斯识别：%s", snap.note)
+                logger.info(tr("海克斯识别：%s"), snap.note)
             self._last_note = snap.note
         ids = tuple(c.rating.augment.id for c in snap.cards)
         if ids and ids != self._last_logged_cards:
-            logger.info("认出海克斯：%s", "、".join(c.rating.augment.name for c in snap.cards))
+            logger.info(tr("认出海克斯：%s"), sep().join(c.rating.augment.name for c in snap.cards))
         self._last_logged_cards = ids
         return snap
 
@@ -511,36 +512,36 @@ class AugmentWatcher:
             except AramKitError:
                 champion = 0
         return AugmentSnapshot(champion_id=champion, champion_name=self._champion_name(champion) if champion else "",
-                               note=OFF_NOTE)
+                               note=tr(OFF_NOTE))
 
     def _champion_name(self, champion_id: int) -> str:
         try:
             info = self._aramkit.champions().get(champion_id)
         except AramKitError:
             return ""
-        # ARAMKit 的 title 才是英雄名（亚索），name 是称号（疾风剑豪）
-        return info.title or info.name if info else ""
+        return info.display_name if info else ""
 
     def _poll(self, champion_hint: int, locale: str) -> AugmentSnapshot:
         window = self._find_window()
         if window is None:
-            return AugmentSnapshot(note="找不到游戏窗口（请把游戏设成无边框或窗口模式）")
+            return AugmentSnapshot(note=tr("找不到游戏窗口（请把游戏设成无边框或窗口模式）"))
         if not window.foreground:
-            return AugmentSnapshot(game_rect=window.rect, note="游戏不在前台，暂停识别")
+            return AugmentSnapshot(game_rect=window.rect, note=tr("游戏不在前台，暂停识别"))
         name_locale = name_locale_for(locale)
         if name_locale is not None and name_locale not in OCR_READABLE_LOCALES:
-            label = LOCALE_LABEL.get(name_locale, locale)
-            return AugmentSnapshot(game_rect=window.rect, note=f"暂时认不了{label}的海克斯名称，请把游戏语言改成中文或英文")
+            label = tr(LOCALE_LABEL[name_locale]) if name_locale in LOCALE_LABEL else locale
+            return AugmentSnapshot(game_rect=window.rect,
+                                   note=tr("暂时认不了{language}的海克斯名称，请把游戏语言改成中文或英文", language=label))
         engine = self._ensure_engine()
         if engine is None:
-            return AugmentSnapshot(game_rect=window.rect, note=f"文字识别不可用：{self._engine_error}")
+            return AugmentSnapshot(game_rect=window.rect, note=tr("文字识别不可用：{error}", error=self._engine_error))
         try:
             champion = self._champion(champion_hint)
             index = self._ensure_index(locale)
         except AramKitError as exc:
-            return AugmentSnapshot(game_rect=window.rect, note=f"ARAMKit 数据加载失败：{exc}")
+            return AugmentSnapshot(game_rect=window.rect, note=tr("ARAMKit 数据加载失败：{error}", error=exc))
         if not champion:
-            return AugmentSnapshot(game_rect=window.rect, note="还不知道你用的英雄")
+            return AugmentSnapshot(game_rect=window.rect, note=tr("还不知道你用的英雄"))
         champion_name = self._champion_name(champion)
 
         band = window.rect.sub(*TITLE_BAND)
@@ -557,7 +558,7 @@ class AugmentWatcher:
             image = self._grabber.grab(band)
         except Exception as exc:  # 锁屏、弹出管理员权限确认框时截不到图
             self._close_grabber()
-            return AugmentSnapshot(game_rect=window.rect, note=f"截图失败：{exc}")
+            return AugmentSnapshot(game_rect=window.rect, note=tr("截图失败：{error}", error=exc))
         if showing and not self._should_rescan(image, now):
             self._track_cursor(window.rect, self._last.cards)
             return self._with_synergy(self._last)
@@ -566,7 +567,7 @@ class AugmentWatcher:
         if is_black_frame(image):
             self._forget_cards(now)
             self._idle = AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
-                                         note="截到的画面是黑的，请把游戏设成无边框模式", capture=image)
+                                         note=tr("截到的画面是黑的，请把游戏设成无边框模式"), capture=image)
             return self._idle
         scale = ocr_scale(window.rect.height)
         ocr_image = image
@@ -596,7 +597,7 @@ class AugmentWatcher:
             stage_ratings = self._aramkit.rate_augments(champion, ids, stage=stage)
         except AramKitError as exc:
             return AugmentSnapshot(champion_id=champion, champion_name=champion_name, game_rect=window.rect,
-                                   note=f"ARAMKit 数据加载失败：{exc}")
+                                   note=tr("ARAMKit 数据加载失败：{error}", error=exc))
         synergies = self._synergies(champion, ids, stage, now) if self._synergy_on else {}
         # 联动还在重新算（比如刚买了装备）时，先接着显示上一次的，免得那几行闪一下
         before = {c.rating.augment.id: c.synergy for c in self._last.cards} if self._last is not None else {}
@@ -652,11 +653,11 @@ class AugmentWatcher:
                 state.card, text = self._read_slot(engine, image, slot, cards, index, game_height)
                 state.tried = True
                 position = order.index(slot.cx) + 1
-                texts.append(f"[单独识别第 {position} 张] {text}")
+                texts.append(tr("[单独识别第 {position} 张] {text}", position=position, text=text))
                 if state.card is None:
-                    logger.info("第 %d 张卡没认出来，单独识别读到：%s", position, text or "（没有文字）")
+                    logger.info(tr("第 %d 张卡没认出来，单独识别读到：%s"), position, text or tr("（没有文字）"))
                 else:
-                    logger.info("第 %d 张卡单独识别认出：%s", position, state.card.match.augment.name)
+                    logger.info(tr("第 %d 张卡单独识别认出：%s"), position, state.card.match.augment.name)
             states.append(state)
             if state.card is not None and all(state.card.match.augment.id != c.match.augment.id for c in cards):
                 found.append(state.card)

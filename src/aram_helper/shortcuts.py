@@ -2,11 +2,13 @@
 
 - 只在用户点了（主窗口、托盘菜单，或程序文件夹里的“创建快捷方式.bat”）才创建，程序从不自己加；
 - 只放在当前用户自己的桌面和开始菜单（不需要管理员权限），名字固定，卸载时一起删掉（见 assets/uninstall.ps1）；
+  名字跟着界面语言：中文是“海克斯大乱斗助手”，英文是“ARAM Mayhem Helper”（LINK_NAMES）。
+  换过语言时两个名字都认：哪个指向这里都算已经有了，删的时候两个都删；
 - 用 Qt 的 QFile.link 建：在 Windows 上它就是系统的 IShellLink，中文路径也没问题。
 
 快捷方式的三种状态：
-  ours     指向现在运行的这个 exe；
-  other    同名的快捷方式指向别处（比如另一个文件夹里的旧版本），用户点“创建”时会改成指向这里；
+  ours     有一个（两个名字里任何一个）指向现在运行的这个 exe；
+  other    现在语言的那个名字的快捷方式指向别处（比如另一个文件夹里的旧版本），用户点“创建”时会改成指向这里；
   missing  没有。
 """
 
@@ -17,15 +19,25 @@ import os
 import sys
 from pathlib import Path
 
+from aram_helper import i18n
+from aram_helper.i18n import N_, tr
+
 logger = logging.getLogger(__name__)
 
-APP_NAME = "海克斯大乱斗助手"
-LINK_NAME = f"{APP_NAME}.lnk"
+APP_NAME = N_("海克斯大乱斗助手")
+# 快捷方式的名字：每种界面语言一个（卸载时按指向删，不看名字）
+LINK_NAMES = {i18n.ZH: "海克斯大乱斗助手.lnk", i18n.EN: "ARAM Mayhem Helper.lnk"}
+LINK_NAME = LINK_NAMES[i18n.ZH]
 
 DESKTOP = "desktop"
 START_MENU = "start_menu"
 PLACES = (DESKTOP, START_MENU)
-PLACE_LABEL = {DESKTOP: "桌面", START_MENU: "开始菜单"}
+PLACE_LABEL = {DESKTOP: N_("桌面"), START_MENU: N_("开始菜单")}
+
+
+def link_name() -> str:
+    """现在的界面语言用的快捷方式名字。"""
+    return LINK_NAMES.get(i18n.language(), LINK_NAME)
 
 OURS = "ours"
 OTHER = "other"
@@ -133,20 +145,37 @@ class Shortcuts:
             try:
                 self._folders = standard_folders()
             except Exception as exc:
-                logger.warning("找不到桌面和开始菜单的位置：%s", exc)
+                logger.warning(tr("找不到桌面和开始菜单的位置：%s"), exc)
                 self._folders = {}
         return self._folders.get(place)
 
     def link(self, place: str) -> Path | None:
+        """现在的界面语言用的那个名字的快捷方式（不管有没有）。"""
         folder = self.folder(place)
-        return folder / LINK_NAME if folder is not None else None
+        return folder / link_name() if folder is not None else None
+
+    def _ours(self, place: str) -> list[Path]:
+        """这个地方指向这里的快捷方式（两种语言的名字都看，现在语言的排在前面）。"""
+        folder = self.folder(place)
+        if self.exe is None or folder is None:
+            return []
+        names = dict.fromkeys((link_name(), *LINK_NAMES.values()))
+        found = []
+        for name in names:
+            link = folder / name
+            if _exists(link):
+                target = link_target(link)
+                if target and _same_file(target, self.exe):
+                    found.append(link)
+        return found
 
     def state(self, place: str) -> str:
+        if self._ours(place):
+            return OURS
         link = self.link(place)
         if self.exe is None or link is None or not _exists(link):
             return MISSING
-        target = link_target(link)
-        return OURS if target and _same_file(target, self.exe) else OTHER
+        return OTHER
 
     def states(self) -> dict[str, str] | None:
         if not self.available:
@@ -162,36 +191,38 @@ class Shortcuts:
         """创建（或改成指向这里）。成功返回快捷方式的路径，失败抛出 ShortcutError。"""
         from PySide6.QtCore import QFile
 
-        label = PLACE_LABEL[place]
+        label = tr(PLACE_LABEL[place])
         if self.exe is None:
-            raise ShortcutError("现在是从源码运行的，没有可以指向的程序")
+            raise ShortcutError(tr("现在是从源码运行的，没有可以指向的程序"))
         link = self.link(place)
         if link is None:
-            raise ShortcutError(f"找不到{label}的位置")
-        if self.state(place) == OURS:
-            return link
+            raise ShortcutError(tr("找不到{place}的位置", place=label))
+        ours = self._ours(place)
+        if ours:
+            return ours[0]
         try:
             link.parent.mkdir(parents=True, exist_ok=True)
             if _exists(link):
                 link.unlink()   # 同名的旧快捷方式（指向别的文件夹），换成指向这里的
         except OSError as exc:
-            raise ShortcutError(f"{label}上原来的“{LINK_NAME}”删不掉：{exc}") from exc
+            raise ShortcutError(tr("{place}上原来的“{name}”删不掉：{error}", place=label, name=link.name,
+                                   error=exc)) from exc
         if not QFile.link(str(self.exe), str(link)):
-            raise ShortcutError(f"没能在{label}创建快捷方式：{link}")
+            raise ShortcutError(tr("没能在{place}创建快捷方式：{link}", place=label, link=link))
         if self.state(place) != OURS:
-            raise ShortcutError(f"{label}的快捷方式建好了，但读回来不是指向这个程序：{link}")
+            raise ShortcutError(tr("{place}的快捷方式建好了，但读回来不是指向这个程序：{link}", place=label, link=link))
         return link
 
     def remove(self, place: str) -> bool:
-        """只删指向这里的那个；同名但指向别处的不动。返回是否删了。"""
-        link = self.link(place)
-        if link is None or self.state(place) != OURS:
-            return False
-        try:
-            link.unlink()
-        except OSError as exc:
-            raise ShortcutError(f"{PLACE_LABEL[place]}的快捷方式删不掉：{exc}") from exc
-        return True
+        """只删指向这里的（两种语言的名字都删）；同名但指向别处的不动。返回是否删了。"""
+        ours = self._ours(place)
+        for link in ours:
+            try:
+                link.unlink()
+            except OSError as exc:
+                raise ShortcutError(tr("{place}的快捷方式删不掉：{error}", place=tr(PLACE_LABEL[place]),
+                                       error=exc)) from exc
+        return bool(ours)
 
     def create_all(self) -> tuple[list[str], list[str]]:
         """桌面和开始菜单都建。返回 (建好的地方, 出错信息)。"""
@@ -200,7 +231,7 @@ class Shortcuts:
         for place in PLACES:
             try:
                 self.create(place)
-                done.append(PLACE_LABEL[place])
+                done.append(tr(PLACE_LABEL[place]))
             except Exception as exc:
                 errors.append(str(exc))
         return done, errors
@@ -220,27 +251,28 @@ def command_line(argv: list[str], shortcuts: Shortcuts | None = None) -> int:
         from aram_helper.ui.icon import app_icon
 
         app = QApplication.instance() or QApplication(sys.argv[:1])
-        app.setApplicationName(APP_NAME)
+        app.setApplicationName(tr(APP_NAME))
         app.setWindowIcon(app_icon())
     shortcuts = shortcuts or Shortcuts.for_this_app()
 
+    title = tr("{app} - 快捷方式", app=tr(APP_NAME))
     if not shortcuts.available:
-        text = "现在是从源码运行的，没有可以指向的程序，没有创建快捷方式。"
+        text = tr("现在是从源码运行的，没有可以指向的程序，没有创建快捷方式。")
         if quiet:
             print(text)
         else:
-            QMessageBox.information(None, f"{APP_NAME} - 快捷方式", text)
+            QMessageBox.information(None, title, text)
         return 2
 
     done, errors = shortcuts.create_all()
     lines = []
     if done:
-        lines.append(f"已经在{'和'.join(done)}创建了快捷方式“{APP_NAME}”。")
-        lines.append("以后双击桌面上的图标，或者按 Win 键搜索“海克斯”就能打开，不用再进这个文件夹。")
-        lines.append("想固定到任务栏：打开助手后，右键任务栏上它的图标，选“固定到任务栏”。")
+        lines.append(tr("已经在{places}创建了快捷方式“{app}”。", places=tr("和").join(done), app=tr(APP_NAME)))
+        lines.append(tr("以后双击桌面上的图标，或者按 Win 键搜索“海克斯”就能打开，不用再进这个文件夹。"))
+        lines.append(tr("想固定到任务栏：打开助手后，右键任务栏上它的图标，选“固定到任务栏”。"))
     if errors:
         lines.append("")
-        lines.append("有地方没建好：")
+        lines.append(tr("有地方没建好："))
         lines += [f"· {e}" for e in errors]
     code = 1 if errors else 0
     if quiet:
@@ -248,10 +280,10 @@ def command_line(argv: list[str], shortcuts: Shortcuts | None = None) -> int:
         return code
 
     box = QMessageBox(QMessageBox.Icon.Warning if errors else QMessageBox.Icon.Information,
-                      f"{APP_NAME} - 快捷方式", "\n".join(lines) + "\n\n现在打开助手吗？",
+                      title, "\n".join(lines) + "\n\n" + tr("现在打开助手吗？"),
                       QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-    box.button(QMessageBox.StandardButton.Yes).setText("打开助手")
-    box.button(QMessageBox.StandardButton.No).setText("关闭")
+    box.button(QMessageBox.StandardButton.Yes).setText(tr("打开助手"))
+    box.button(QMessageBox.StandardButton.No).setText(tr("关闭"))
     box.setDefaultButton(QMessageBox.StandardButton.Yes)
     if box.exec() != QMessageBox.StandardButton.Yes:
         return code

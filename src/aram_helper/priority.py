@@ -12,6 +12,8 @@ from __future__ import annotations
 import logging
 import sys
 
+from aram_helper.i18n import tr
+
 logger = logging.getLogger(__name__)
 
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
@@ -35,9 +37,9 @@ def yield_to_game() -> list[str]:
     process = kernel32.GetCurrentProcess()
     applied = []
     if kernel32.SetPriorityClass(process, BELOW_NORMAL_PRIORITY_CLASS):
-        applied.append("低优先级")
+        applied.append(tr("低优先级"))
     else:
-        logger.info("设置进程优先级失败：%s", ctypes.get_last_error())
+        logger.info(tr("设置进程优先级失败：%s"), ctypes.get_last_error())
 
     class PowerThrottlingState(ctypes.Structure):
         _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG), ("StateMask", wintypes.ULONG)]
@@ -49,5 +51,5 @@ def yield_to_game() -> list[str]:
         state = PowerThrottlingState(_POWER_THROTTLING_VERSION, _POWER_THROTTLING_EXECUTION_SPEED,
                                      _POWER_THROTTLING_EXECUTION_SPEED)
         if set_info(process, _PROCESS_POWER_THROTTLING, ctypes.byref(state), ctypes.sizeof(state)):
-            applied.append("效率模式")
+            applied.append(tr("效率模式"))
     return applied

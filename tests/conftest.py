@@ -6,7 +6,8 @@ balance）、亚索的召唤师技能/技能加点/出装（detail157）、全�
 用到的装备和召唤师技能名称。2026-12-04 补充（data.aramkit.com，16.23）：三个海克斯的详情 augmentDetails
 （装备搭配只留了一部分，海克斯组合是完整的前 10 个）、亚索的海克斯组合和常出装备（detail157 的
 augmentCombinations / items）、这些组合里出现的海克斯的全英雄数据（augmentRankings，样本数是凑的整数）、
-装备名称和哪些是鞋子。
+装备名称和哪些是鞋子。2026-12-10 补充（data.aramkit.com，16.23）：英文界面用的 champions / items / summoner-spells
+的 en-US 版（_en-US，和中文 fixture 同样的 id、同样的字段）。
 """
 
 from __future__ import annotations
@@ -56,6 +57,9 @@ class FakeAramKit:
             f"/{res}/zh-CN/resources/items.json": load("items"),
             f"/{res}/zh-CN/resources/summoner-spells.json": load("summonerSpells"),
             f"/{res}/en-US/resources/augments.json": load("augments_en-US"),
+            f"/{res}/en-US/resources/champions.json": load("champions_en-US"),
+            f"/{res}/en-US/resources/items.json": load("items_en-US"),
+            f"/{res}/en-US/resources/summoner-spells.json": load("summonerSpells_en-US"),
             f"/{res}/zh-TW/resources/augments.json": load("augments_zh-TW"),
         }
         # 海克斯详情（装备搭配、海克斯组合）：弹跳蜜蜂、风语者的祝福、罪恶快感；别的海克斯没有这个文件（404）

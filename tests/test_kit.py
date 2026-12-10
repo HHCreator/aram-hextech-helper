@@ -204,7 +204,8 @@ def test_aug_without_details_file(kit_fake, capsys):
 def test_item(kit_fake, capsys):
     code, out, err = run(kit_fake, capsys, "item", "无尽之刃")
     assert code == 0, err
-    assert out.splitlines()[1].startswith("无尽之刃  id 3031  3500 金  CriticalStrike,Damage  全局 T B #56")
+    # 测试数据里有英文装备名称（英文界面用的 items_en-US）时，名字后面跟着英文名
+    assert out.splitlines()[1].startswith("无尽之刃 / Infinity Edge  id 3031  3500 金  CriticalStrike,Damage  全局 T B #56")
     assert "说明：75攻击力 / 25%暴击几率 / 30%暴击伤害" in out
     assert "由 1038+1037+灵巧披风 合成" in out          # 片段里没有前两件的名称，就写 id
     assert "【作为第几件装备】2 行" in out and "【最适合的英雄】" in out and "【最搭的海克斯】" in out

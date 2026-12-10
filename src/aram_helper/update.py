@@ -34,8 +34,9 @@ from urllib.parse import unquote
 
 import httpx
 
-from aram_helper import __version__
+from aram_helper import __version__, i18n
 from aram_helper.data.aramkit import _reason
+from aram_helper.i18n import tr
 from aram_helper.uninstall import EXE_NAME, _allow_foreground, powershell_exe
 
 REPO = "HHCreator/aram-hextech-helper"
@@ -77,7 +78,7 @@ class UpdateError(RuntimeError):
 
 class Cancelled(UpdateError):
     def __init__(self) -> None:
-        super().__init__("已取消")
+        super().__init__(tr("已取消"))
 
 
 # ---- 版本号 ------------------------------------------------------------------
@@ -141,14 +142,14 @@ def _ours(url: str) -> bool:
 def _version_of(tag: str) -> str:
     version = tag[1:] if tag.startswith("v") else tag
     if parse_version(version) is None:
-        raise UpdateError(f"看不懂最新版本的版本号：{tag!r}")
+        raise UpdateError(tr("看不懂最新版本的版本号：{tag}", tag=repr(tag)))
     return version
 
 
 def parse_release(data: dict) -> Release:
     """GitHub API 的 releases/latest -> Release。"""
     if not isinstance(data, dict):
-        raise UpdateError("GitHub 返回的内容看不懂")
+        raise UpdateError(tr("GitHub 返回的内容看不懂"))
     tag = str(data.get("tag_name") or "")
     version = _version_of(tag)
     assets = {a.get("name"): a for a in data.get("assets") or [] if isinstance(a, dict) and _ours(a.get("browser_download_url"))}
@@ -183,7 +184,7 @@ def _http_reason(exc: Exception) -> str:
     if isinstance(exc, httpx.HTTPStatusError):
         response = exc.response
         if response.status_code in (403, 429) and response.headers.get("x-ratelimit-remaining") == "0":
-            return "GitHub 限制了查询次数（同一网络一小时 60 次），过一会儿再试"
+            return tr("GitHub 限制了查询次数（同一网络一小时 60 次），过一会儿再试")
         return f"HTTP {response.status_code}"
     if isinstance(exc, httpx.HTTPError):
         return _reason(exc)
@@ -194,12 +195,12 @@ def _from_api(http: httpx.Client) -> Release:
     response = http.get(API_LATEST, headers={"accept": "application/vnd.github+json",
                                              "x-github-api-version": "2022-11-28"})
     if response.status_code == 404:
-        raise UpdateError("还没有发布过任何版本")
+        raise UpdateError(tr("还没有发布过任何版本"))
     response.raise_for_status()
     try:
         data = response.json()
     except ValueError as exc:
-        raise UpdateError("GitHub 返回的不是 JSON（可能被网络拦截了）") from exc
+        raise UpdateError(tr("GitHub 返回的不是 JSON（可能被网络拦截了）")) from exc
     return parse_release(data)
 
 
@@ -209,7 +210,7 @@ def _from_page(http: httpx.Client) -> Release:
     location = response.headers.get("location", "")
     match = re.search(r"/releases/tag/([^/?#]+)$", location)
     if response.status_code not in (301, 302, 303, 307, 308) or not match:
-        raise UpdateError(f"没找到最新版本（HTTP {response.status_code}）")
+        raise UpdateError(tr("没找到最新版本（HTTP {status}）", status=response.status_code))
     tag = unquote(match.group(1))
     version = _version_of(tag)
     name = asset_name(tag)
@@ -224,12 +225,12 @@ def fetch_latest(http: httpx.Client) -> Release:
     try:
         return _from_api(http)
     except (httpx.HTTPError, UpdateError) as exc:
-        errors.append(f"api.github.com：{_http_reason(exc)}")
+        errors.append(tr("{host}：{reason}", host="api.github.com", reason=_http_reason(exc)))
     try:
         return _from_page(http)
     except (httpx.HTTPError, UpdateError) as exc:
-        errors.append(f"github.com：{_http_reason(exc)}")
-    raise UpdateError("没查到最新版本（" + "；".join(errors) + "）")
+        errors.append(tr("{host}：{reason}", host="github.com", reason=_http_reason(exc)))
+    raise UpdateError(tr("没查到最新版本（{errors}）", errors=tr("；").join(errors)))
 
 
 def http_client() -> httpx.Client:
@@ -256,15 +257,15 @@ def expected_sha256(http: httpx.Client, asset: Asset) -> str:
                 response.raise_for_status()
                 match = re.search(r"\b[0-9a-fA-F]{64}\b", response.text[:4096])
                 if not match:
-                    raise UpdateError("发布附带的校验文件格式不对，为了安全不安装")
-                found["校验文件"] = match.group(0).lower()
+                    raise UpdateError(tr("发布附带的校验文件格式不对，为了安全不安装"))
+                found["sha256 file"] = match.group(0).lower()
         except httpx.HTTPError as exc:
             if not found:
-                raise UpdateError(f"下载校验文件失败：{_http_reason(exc)}") from exc
+                raise UpdateError(tr("下载校验文件失败：{reason}", reason=_http_reason(exc))) from exc
     if not found:
-        raise UpdateError("这个版本没有附带校验值，为了安全不自动安装，请到下载页手动下载")
+        raise UpdateError(tr("这个版本没有附带校验值，为了安全不自动安装，请到下载页手动下载"))
     if len(set(found.values())) > 1:
-        raise UpdateError("GitHub 给的校验值和发布附带的校验文件对不上，为了安全不安装")
+        raise UpdateError(tr("GitHub 给的校验值和发布附带的校验文件对不上，为了安全不安装"))
     return next(iter(found.values()))
 
 
@@ -299,16 +300,17 @@ def download(http: httpx.Client, asset: Asset, folder: Path, sha256: str, *,
                         progress(done, total)
     except httpx.HTTPError as exc:
         _unlink(part)
-        raise UpdateError(f"下载失败：{_http_reason(exc)}") from exc
+        raise UpdateError(tr("下载失败：{reason}", reason=_http_reason(exc))) from exc
     except BaseException:
         _unlink(part)
         raise
     if asset.size is not None and done != asset.size:
         _unlink(part)
-        raise UpdateError(f"下载的文件大小不对（{done:,} 字节，应该是 {asset.size:,}），可能没下载完，再试一次")
+        raise UpdateError(tr("下载的文件大小不对（{done} 字节，应该是 {size}），可能没下载完，再试一次",
+                             done=f"{done:,}", size=f"{asset.size:,}"))
     if digest.hexdigest() != sha256:
         _unlink(part)
-        raise UpdateError("下载的文件和 GitHub 给的校验值对不上（可能下载出错，或者被改过），已经删掉，没有安装")
+        raise UpdateError(tr("下载的文件和 GitHub 给的校验值对不上（可能下载出错，或者被改过），已经删掉，没有安装"))
     os.replace(part, target)
     return target
 
@@ -330,25 +332,25 @@ def extract(zip_path: Path, target: Path, *,
     try:
         archive = zipfile.ZipFile(zip_path)
     except (OSError, zipfile.BadZipFile) as exc:
-        raise UpdateError(f"压缩包打不开：{exc}") from exc
+        raise UpdateError(tr("压缩包打不开：{error}", error=exc)) from exc
     with archive:
         members = []
         for info in archive.infolist():
             parts = _member_parts(info.filename)
             if parts is None:
-                raise UpdateError(f"压缩包里有不安全的路径，不安装：{info.filename!r}")
+                raise UpdateError(tr("压缩包里有不安全的路径，不安装：{path}", path=repr(info.filename)))
             if parts == (ZIP_ROOT,):
                 continue
             if len(parts) < 2 or parts[0] != ZIP_ROOT:
-                raise UpdateError(f"压缩包的结构不对（{info.filename}），不像是这个程序的发布包")
+                raise UpdateError(tr("压缩包的结构不对（{path}），不像是这个程序的发布包", path=info.filename))
             members.append((info, parts[1:]))
         names = {"/".join(parts) for _, parts in members}
         if EXE_NAME not in names or not any(n.startswith("_internal/aram_helper/") for n in names):
-            raise UpdateError(f"压缩包里没有 {EXE_NAME} 和 _internal，不像是这个程序的发布包")
+            raise UpdateError(tr("压缩包里没有 {exe} 和 _internal，不像是这个程序的发布包", exe=EXE_NAME))
         longest = max(len(str(target)) + 1 + len("\\".join(parts)) for _, parts in members)
         if sys.platform == "win32" and longest > MAX_PATH:
-            raise UpdateError(f"程序文件夹的路径太长了，解压时会超过 Windows 的路径长度限制：{target.parent.parent}\n"
-                              "把整个文件夹挪到短一点的位置（比如 D:\\Apps\\海克斯助手）再更新")
+            raise UpdateError(tr("程序文件夹的路径太长了，解压时会超过 Windows 的路径长度限制：{folder}\n"
+                                 "把整个文件夹挪到短一点的位置（比如 D:\\Apps\\海克斯助手）再更新", folder=target.parent.parent))
         if target.exists():
             shutil.rmtree(target)
         target.mkdir(parents=True)
@@ -388,7 +390,7 @@ def self_test(exe: Path, report: Path, *, timeout: float = SELF_TEST_TIMEOUT_S,
         proc = popen([str(exe), "--self-test"], cwd=str(exe.parent), env=env, creationflags=flags,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except OSError as exc:
-        raise UpdateError(f"新版本打不开（{exc}），可能被杀毒软件拦了，没有安装") from exc
+        raise UpdateError(tr("新版本打不开（{error}），可能被杀毒软件拦了，没有安装", error=exc)) from exc
     deadline = time.monotonic() + timeout
     while (code := proc.poll()) is None:
         if cancelled() or time.monotonic() > deadline:
@@ -396,11 +398,12 @@ def self_test(exe: Path, report: Path, *, timeout: float = SELF_TEST_TIMEOUT_S,
             proc.wait()
             if cancelled():
                 raise Cancelled()
-            raise UpdateError(f"新版本自检 {timeout / 60:.0f} 分钟还没结束，没有安装")
+            raise UpdateError(tr("新版本自检 {minutes} 分钟还没结束，没有安装", minutes=f"{timeout / 60:.0f}"))
         sleep(0.2)
     if code != 0:
         detail = _report_tail(report)
-        raise UpdateError(f"新版本在这台电脑上自检没通过（退出码 {code}），没有安装。" + (f"\n{detail}" if detail else ""))
+        raise UpdateError(tr("新版本在这台电脑上自检没通过（退出码 {code}），没有安装。", code=code)
+                          + (f"\n{detail}" if detail else ""))
 
 
 def signature(path: Path, *, run=subprocess.run) -> tuple[str, str]:
@@ -428,13 +431,14 @@ def check_signature(current: Path, new: Path, *, signature=signature) -> str:
     try:
         new_status, new_subject = signature(new)
     except Exception as exc:
-        raise UpdateError(f"查不了新版本 exe 的数字签名（{exc}），为了安全不安装") from exc
+        raise UpdateError(tr("查不了新版本 exe 的数字签名（{error}），为了安全不安装", error=exc)) from exc
     if new_status != "Valid":
-        raise UpdateError(f"现在这一版有数字签名，新版本的 exe 却没有有效签名（{new_status or '未知'}），为了安全不安装")
+        raise UpdateError(tr("现在这一版有数字签名，新版本的 exe 却没有有效签名（{status}），为了安全不安装",
+                             status=new_status or tr("未知")))
     if new_subject != subject:
-        raise UpdateError("新版本 exe 的签名者和现在这一版不一样，为了安全不安装")
+        raise UpdateError(tr("新版本 exe 的签名者和现在这一版不一样，为了安全不安装"))
     name = re.search(r"CN=([^,]+)", subject)
-    return f"数字签名有效（{name.group(1) if name else subject}）"
+    return tr("数字签名有效（{signer}）", signer=name.group(1) if name else subject)
 
 
 # ---- 准备好新版本 ------------------------------------------------------------
@@ -458,9 +462,10 @@ def clean(app_dir: Path) -> bool:
 
 
 def _not_writable(app_dir: Path, exc: OSError) -> UpdateError:
-    return UpdateError(f"程序文件夹不能写入（{exc.strerror or exc}）：{app_dir}\n"
-                       "可能放在了需要管理员权限的位置（比如 Program Files）。"
-                       "把整个文件夹挪到别处（比如 D:\\Apps）再更新，或者到下载页手动下载新版本。")
+    return UpdateError(tr("程序文件夹不能写入（{error}）：{folder}\n"
+                          "可能放在了需要管理员权限的位置（比如 Program Files）。"
+                          "把整个文件夹挪到别处（比如 D:\\Apps）再更新，或者到下载页手动下载新版本。",
+                          error=exc.strerror or exc, folder=app_dir))
 
 
 def prepare(release: Release, app_dir: Path, *, http: httpx.Client, current_exe: Path | None = None,
@@ -472,7 +477,7 @@ def prepare(release: Release, app_dir: Path, *, http: httpx.Client, current_exe:
     report = progress or (lambda stage, done, total: None)
     asset = release.asset
     if asset is None:
-        raise UpdateError("这个版本没有 Windows 压缩包，请到下载页看看")
+        raise UpdateError(tr("这个版本没有 Windows 压缩包，请到下载页看看"))
     clean(app_dir)
     folder = app_dir / UPDATE_DIR
     try:
@@ -483,19 +488,20 @@ def prepare(release: Release, app_dir: Path, *, http: httpx.Client, current_exe:
         needed = (asset.size or UNKNOWN_ZIP_SIZE) * SPACE_FACTOR
         free = shutil.disk_usage(folder).free
         if free < needed:
-            raise UpdateError(f"磁盘空间不够：更新要大约 {needed / 2**20:.0f} MB，"
-                              f"{app_dir.anchor or app_dir} 现在只剩 {free / 2**20:.0f} MB")
+            raise UpdateError(tr("磁盘空间不够：更新要大约 {needed} MB，{drive} 现在只剩 {free} MB",
+                                 needed=f"{needed / 2**20:.0f}", drive=app_dir.anchor or app_dir,
+                                 free=f"{free / 2**20:.0f}"))
         report("check", 0, None)
         sha = expected_sha256(http, asset)
         zip_path = download(http, asset, folder, sha, cancelled=cancelled,
                             progress=lambda done, total: report("download", done, total))
-        notes = [f"SHA256 校验通过（{sha[:12]}…）"]
+        notes = [tr("SHA256 校验通过（{sha}…）", sha=sha[:12])]
         staged = extract(zip_path, folder / NEW_DIR, cancelled=cancelled,
                          progress=lambda done, total: report("extract", done, total))
         _unlink(zip_path)
         report("selftest", 0, None)
         self_test(staged / EXE_NAME, folder / "selftest.txt", cancelled=cancelled)
-        notes.append("新版本自检通过")
+        notes.append(tr("新版本自检通过"))
         if current_exe is not None:
             signed = check_signature(current_exe, staged / EXE_NAME)
             if signed:
@@ -505,7 +511,7 @@ def prepare(release: Release, app_dir: Path, *, http: httpx.Client, current_exe:
         clean(app_dir)
         if isinstance(exc, PermissionError):
             raise _not_writable(app_dir, exc) from exc
-        raise UpdateError(f"更新文件没能写入：{exc}") from exc
+        raise UpdateError(tr("更新文件没能写入：{error}", error=exc)) from exc
     except BaseException:
         clean(app_dir)
         raise
@@ -527,6 +533,7 @@ def command(script: Path, app_dir: Path, pid: int, from_version: str, to_version
         "-WaitPid", str(pid),
         "-FromVersion", from_version,
         "-ToVersion", to_version,
+        "-Lang", i18n.language(),   # 结果窗口用程序现在的界面语言，更新完的新版本也接着用
         "-CleanupScript",
     ]
 

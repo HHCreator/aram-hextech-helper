@@ -11,6 +11,7 @@
 - 主窗口和托盘菜单里有“卸载…”：确认后交给卸载脚本，程序退出，脚本删掉程序文件（见 uninstall.py）。
 - 主窗口和托盘菜单里可以在桌面、开始菜单放快捷方式（见 shortcuts.py）；都还没有时主窗口顶上提示一次。
 - 主窗口标题旁边和托盘菜单里有“检查更新”：只在点的时候问 GitHub，有新版本可以直接更新（见 ui/updater.py、update.py）。
+- 界面可以选中文或英文（主窗口右上角、托盘菜单“语言 / Language”）：换语言会重启助手（见 i18n.py）。
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import getpass
 import hashlib
 import logging
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -29,8 +31,9 @@ from PySide6.QtGui import QAction
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from aram_helper import __version__, shortcuts, uninstall, update
+from aram_helper import __version__, i18n, shortcuts, uninstall, update
 from aram_helper.data import AramKitClient
+from aram_helper.i18n import N_, both, tr
 from aram_helper.priority import yield_to_game
 from aram_helper.game.augment_watcher import AugmentSnapshot, AugmentWatcher
 from aram_helper.game.watcher import IN_GAME_PHASES, ChampSelectWatcher, Snapshot
@@ -52,7 +55,7 @@ LCU_POLL_S = 1.0
 POLL_SLACK_S = 0.1
 # 刚更新完时，等更新脚本删 _update 删一会儿，再看一眼有没有删干净
 UPDATE_CLEANUP_DELAY_S = 20
-APP_NAME = "海克斯大乱斗助手"
+APP_NAME = N_("海克斯大乱斗助手")
 
 
 # ---- 日志：显示在主窗口里，不写文件 ------------------------------------------
@@ -144,7 +147,7 @@ class PollWorker(QObject):
     def start(self) -> None:
         # 网络请求、截图和文字识别都在这个线程里做，避免卡住界面
         if self._watcher is None or self._augments is None:
-            self.aramkit = AramKitClient()
+            self.aramkit = AramKitClient(locale=i18n.data_locale())   # 英雄、海克斯、装备的名称用界面的语言
             self._watcher = self._watcher or ChampSelectWatcher(self.aramkit)
             self._augments = self._augments or AugmentWatcher(self.aramkit)
         self._timer = QTimer(self)
@@ -172,10 +175,10 @@ class PollWorker(QObject):
                     # 对局中小窗显示自己英雄的出装和加点（程序中途打开时，英雄从游戏的接口查）
                     champion = self._watcher.last_my_champion_id or self._augments.live_champion_id
                     snap = dataclasses.replace(snap, guide=self._watcher.guide_for(champion))
-                self._report("轮询出错", None)
+                self._report(tr("轮询出错"), None)
             except Exception as exc:  # 任何意外都不能让轮询停下来
-                self._report("轮询出错", exc)
-                snap = Snapshot(False, "", f"出错了：{exc}")
+                self._report(tr("轮询出错"), exc)
+                snap = Snapshot(False, "", tr("出错了：{error}", error=exc))
             if snap != self._snap:
                 self._snap = snap
                 self.snapshot.emit(snap)
@@ -192,10 +195,10 @@ class PollWorker(QObject):
                 aug = self._augments.standby(self._watcher.last_my_champion_id)
             else:
                 self._augments.reset()   # 离开对局：清掉这局的记录，放掉文字识别引擎
-            self._report("海克斯识别出错", None)
+            self._report(tr("海克斯识别出错"), None)
         except Exception as exc:
-            self._report("海克斯识别出错", exc)
-            aug = AugmentSnapshot(note=f"出错了：{exc}")
+            self._report(tr("海克斯识别出错"), exc)
+            aug = AugmentSnapshot(note=tr("出错了：{error}", error=exc))
         if aug != self._aug:
             self._aug = aug
             self.augments.emit(aug)
@@ -226,6 +229,7 @@ class HelperApp(QObject):
         super().__init__()
         self._app = app
         self._quitting = False
+        self._chosen_language = i18n.language()   # 在主窗口里选的语言（点了“稍后”时和现在用的不一样）
         self.show_tier = True
         self.show_overlay = True
         self.show_build = True
@@ -245,6 +249,7 @@ class HelperApp(QObject):
         self.main.synergy_option_changed.connect(self.set_show_synergy)
         self.main.quit_requested.connect(self.quit)
         self.main.uninstall_requested.connect(self.uninstall)
+        self.main.language_requested.connect(self.change_language)
         self.tier.hide_requested.connect(self.dismiss_tier)
         # 快捷方式：测试里换成指向临时文件夹的
         self.shortcuts = shortcuts.Shortcuts.for_this_app()
@@ -270,6 +275,11 @@ class HelperApp(QObject):
         self.launch_uninstaller = uninstall.launch
         self.confirm = self._confirm
         self.inform = self._inform
+        # 换语言重启用到的几样东西，测试里换掉
+        self.instance_server: QLocalServer | None = None   # “只运行一个”的服务：重启前先关掉，新的那个才不会退出
+        self.confirm_restart = self._confirm_restart
+        self.save_language = i18n.save_language
+        self.launch_process = _launch_detached
         if start_worker:
             self.start()
 
@@ -279,17 +289,17 @@ class HelperApp(QObject):
         if not QSystemTrayIcon.isSystemTrayAvailable():
             return None
         tray = QSystemTrayIcon(app_icon(), self)
-        tray.setToolTip(APP_NAME)
+        tray.setToolTip(tr(APP_NAME))
         menu = QMenu()
-        open_action = QAction("打开主窗口", menu)
+        open_action = QAction(tr("打开主窗口"), menu)
         open_action.triggered.connect(self.main.show_normal)
-        small_action = QAction("显示小窗", menu)
-        small_action.setToolTip("把最小化或关掉的小窗重新显示出来")
+        small_action = QAction(tr("显示小窗"), menu)
+        small_action.setToolTip(tr("把最小化或关掉的小窗重新显示出来"))
         small_action.triggered.connect(self.restore_small_window)
-        self._tier_action = QAction("选人时显示英雄强度", menu)
-        self._build_action = QAction("对局中显示出装和加点", menu)
-        self._overlay_action = QAction("对局中显示海克斯评级", menu)
-        self._synergy_action = QAction("海克斯评级下显示联动", menu)
+        self._tier_action = QAction(tr("选人时显示英雄强度"), menu)
+        self._build_action = QAction(tr("对局中显示出装和加点"), menu)
+        self._overlay_action = QAction(tr("对局中显示海克斯评级"), menu)
+        self._synergy_action = QAction(tr("海克斯评级下显示联动"), menu)
         for action, value, slot in (
             (self._tier_action, self.show_tier, self.set_show_tier),
             (self._build_action, self.show_build, self.set_show_build),
@@ -299,9 +309,9 @@ class HelperApp(QObject):
             action.setCheckable(True)
             action.setChecked(value)
             action.toggled.connect(slot)
-        links = QMenu("快捷方式", menu)
+        links = QMenu(tr("快捷方式"), menu)
         self._link_actions: dict[str, QAction] = {}
-        for place, text in ((shortcuts.DESKTOP, "桌面快捷方式"), (shortcuts.START_MENU, "开始菜单快捷方式")):
+        for place, text in ((shortcuts.DESKTOP, tr("桌面快捷方式")), (shortcuts.START_MENU, tr("开始菜单快捷方式"))):
             action = QAction(text, links)
             action.setCheckable(True)
             # triggered 只在用户点的时候发出
@@ -310,11 +320,22 @@ class HelperApp(QObject):
             self._link_actions[place] = action
         self._links_menu = links
         menu.aboutToShow.connect(self.refresh_shortcuts)
-        self._update_action = QAction("检查更新…", menu)
+        # 语言：两种语言都写上，现在是哪种语言都找得到
+        languages = QMenu(both("语言", "Language"), menu)
+        self._language_actions: dict[str, QAction] = {}
+        for lang, name in i18n.LANGUAGE_NAMES.items():
+            action = QAction(name, languages)
+            action.setCheckable(True)
+            action.setChecked(lang == i18n.language())
+            action.triggered.connect(lambda checked, value=lang: self.change_language(value))
+            languages.addAction(action)
+            self._language_actions[lang] = action
+        self._languages_menu = languages
+        self._update_action = QAction(tr("检查更新…"), menu)
         self._update_action.triggered.connect(self.check_update_from_tray)
-        uninstall_action = QAction("卸载…", menu)
+        uninstall_action = QAction(tr("卸载…"), menu)
         uninstall_action.triggered.connect(self.uninstall)
-        quit_action = QAction("退出", menu)
+        quit_action = QAction(tr("退出"), menu)
         quit_action.triggered.connect(self.quit)
         menu.addAction(open_action)
         menu.addAction(small_action)
@@ -325,6 +346,7 @@ class HelperApp(QObject):
         menu.addAction(self._synergy_action)
         menu.addSeparator()
         self._links_menu_action = menu.addMenu(links)
+        menu.addMenu(languages)
         menu.addAction(self._update_action)
         menu.addAction(uninstall_action)
         menu.addAction(quit_action)
@@ -340,7 +362,7 @@ class HelperApp(QObject):
 
     def _hidden_hint(self) -> None:
         if self.tray is not None:
-            self.tray.showMessage(APP_NAME, "还在后台运行。单击托盘图标打开主窗口，右键可以退出。",
+            self.tray.showMessage(tr(APP_NAME), tr("还在后台运行。单击托盘图标打开主窗口，右键可以退出。"),
                                   app_icon(), 4000)
 
     # ---- 选项 -----------------------------------------------------------
@@ -408,7 +430,7 @@ class HelperApp(QObject):
         self.tier.show_snapshot(snap)
         self.main.show_snapshot(snap)
         if self.tray is not None:
-            self.tray.setToolTip(f"{APP_NAME}\n{snap.status}")
+            self.tray.setToolTip(f"{tr(APP_NAME)}\n{snap.status}")
         self._update_small_window()
 
     def _update_small_window(self) -> None:
@@ -446,7 +468,7 @@ class HelperApp(QObject):
             states = self.shortcuts.states()
             offer = self.shortcuts.should_offer()
         except Exception as exc:   # 查不了就当没有这个功能，不能影响别的
-            logger.warning("查看快捷方式失败：%s", exc)
+            logger.warning(tr("查看快捷方式失败：%s"), exc)
             states, offer = None, False
         self.main.set_shortcuts(states, offer)
         if self.tray is not None:
@@ -457,17 +479,18 @@ class HelperApp(QObject):
     @Slot(str, bool)
     def set_shortcut(self, place: str, on: bool) -> bool:
         """在桌面或开始菜单创建 / 删除快捷方式。返回是否成功。"""
-        label = shortcuts.PLACE_LABEL.get(place, place)
+        label = tr(shortcuts.PLACE_LABEL.get(place, place))
         try:
             if on:
                 link = self.shortcuts.create(place)
-                logger.info("已在%s创建快捷方式：%s", label, link)
+                logger.info(tr("已在%s创建快捷方式：%s"), label, link)
             elif self.shortcuts.remove(place):
-                logger.info("已删掉%s的快捷方式", label)
+                logger.info(tr("已删掉%s的快捷方式"), label)
             ok = True
         except Exception as exc:
-            logger.warning("%s快捷方式没弄好：%s", label, exc)
-            self.inform("快捷方式", f"{exc}\n\n也可以右键 AramHexHelper.exe →“发送到”→“桌面快捷方式”。")
+            logger.warning(tr("%s快捷方式没弄好：%s"), label, exc)
+            self.inform(tr("快捷方式"), tr("{error}\n\n也可以右键 AramHexHelper.exe →“发送到”→“桌面快捷方式”。",
+                                          error=exc))
             ok = False
         self.refresh_shortcuts()
         return ok
@@ -482,10 +505,10 @@ class HelperApp(QObject):
 
     def show_updated(self, from_version: str) -> None:
         """由更新脚本打开的新版本：告诉用户已经更新好了，过一会儿再看看 _update 删干净没有。"""
-        logger.info("已从 v%s 更新到 v%s", from_version, __version__)
+        logger.info(tr("已从 v%s 更新到 v%s"), from_version, __version__)
         self.main.show_updated(from_version)
         if self.tray is not None:
-            self.tray.showMessage(APP_NAME, f"已更新到 v{__version__}", app_icon(), 4000)
+            self.tray.showMessage(tr(APP_NAME), tr("已更新到 v{version}", version=__version__), app_icon(), 4000)
         folder = self.app_folder()
         if folder is not None:
             def later() -> None:
@@ -500,8 +523,8 @@ class HelperApp(QObject):
         box = QMessageBox(QMessageBox.Icon.Question, title, text,
                           QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self.main)
         box.setDefaultButton(QMessageBox.StandardButton.No)
-        box.button(QMessageBox.StandardButton.Yes).setText("卸载")
-        box.button(QMessageBox.StandardButton.No).setText("取消")
+        box.button(QMessageBox.StandardButton.Yes).setText(tr("卸载"))
+        box.button(QMessageBox.StandardButton.No).setText(tr("取消"))
         box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)   # 从托盘点的时候主窗口可能藏着
         return box.exec() == QMessageBox.StandardButton.Yes
 
@@ -513,23 +536,81 @@ class HelperApp(QObject):
         """确认后启动卸载脚本并退出。返回是否真的开始卸载了。"""
         folder = self.app_folder()
         if folder is None:
-            self.inform("卸载", "现在是从源码运行的，没有要卸载的程序文件夹。\n"
-                                "（用 pip 装的可以运行 py -m pip uninstall aram-hextech-helper）")
+            self.inform(tr("卸载"), tr("现在是从源码运行的，没有要卸载的程序文件夹。\n"
+                                       "（用 pip 装的可以运行 py -m pip uninstall aram-hextech-helper）"))
             return False
-        text = (f"要卸载{APP_NAME}吗？\n\n"
-                f"程序会先退出，然后删除程序文件：\n{folder}\n\n"
-                "同时清理 Windows 记下的托盘图标、通知设置等记录（只限本程序）。\n"
-                "不会动英雄联盟的任何文件；你导出的诊断文件也不会删。")
-        if not self.confirm(f"卸载{APP_NAME}", text):
+        text = tr("要卸载{app}吗？\n\n"
+                  "程序会先退出，然后删除程序文件：\n{folder}\n\n"
+                  "同时清理 Windows 记下的托盘图标、通知设置等记录（只限本程序）。\n"
+                  "不会动英雄联盟的任何文件；你导出的诊断文件也不会删。", app=tr(APP_NAME), folder=folder)
+        if not self.confirm(tr("卸载{app}", app=tr(APP_NAME)), text):
             return False
         try:
             self.launch_uninstaller(folder, os.getpid())
         except Exception as exc:
-            logger.warning("启动卸载失败：%s", exc)
-            self.inform("卸载", f"没能启动卸载：{exc}\n\n"
-                                f"可以先退出程序，再双击程序文件夹里的“卸载.bat”。")
+            logger.warning(tr("启动卸载失败：%s"), exc)
+            self.inform(tr("卸载"), tr("没能启动卸载：{error}\n\n可以先退出程序，再双击程序文件夹里的“卸载.bat”。",
+                                       error=exc))
             return False
-        logger.info("开始卸载，程序退出")
+        logger.info(tr("开始卸载，程序退出"))
+        self.quit()
+        return True
+
+    # ---- 语言 -----------------------------------------------------------
+
+    def _confirm_restart(self, lang: str) -> bool:
+        """换语言要重启：两种语言都写上（刚选的那种在前），不管看得懂哪种都知道在问什么。"""
+        text = "\n\n".join(
+            i18n.tr_for(code, "换成 {language} 要重启助手，现在重启吗？\n（选“稍后”就下次打开时再换）",
+                        language=i18n.LANGUAGE_NAMES[lang])
+            for code in dict.fromkeys((lang, i18n.language())))
+        box = QMessageBox(QMessageBox.Icon.Question, both("语言", "Language"), text,
+                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self.main)
+        box.setDefaultButton(QMessageBox.StandardButton.Yes)
+        box.button(QMessageBox.StandardButton.Yes).setText(both("重启", "Restart"))
+        box.button(QMessageBox.StandardButton.No).setText(both("稍后", "Later"))
+        box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)   # 从托盘点的时候主窗口可能藏着
+        return box.exec() == QMessageBox.StandardButton.Yes
+
+    @Slot(str)
+    def change_language(self, lang: str) -> bool:
+        """换界面语言：记下来，问要不要马上重启。返回是否开始重启了。"""
+        lang = i18n.normalize(lang) or i18n.ZH
+        self._sync_language(lang)
+        if lang == self._chosen_language:
+            return False
+        self._chosen_language = lang
+        saved = self.save_language(lang)
+        if lang == i18n.language():   # 选回了现在用的语言（之前选了别的、点了“稍后”）
+            return False
+        if not self.confirm_restart(lang):
+            if saved:
+                logger.info(tr("下次打开助手时换成 %s"), i18n.LANGUAGE_NAMES[lang])
+            return False
+        return self.restart(lang)
+
+    def _sync_language(self, lang: str) -> None:
+        self.main.set_language(lang)
+        if self.tray is not None:
+            for code, action in self._language_actions.items():
+                action.setChecked(code == lang)
+
+    def restart(self, lang: str | None = None) -> bool:
+        """重新打开助手（换语言用）：先打开新的，这个再退出。"""
+        env = dict(os.environ)
+        if lang:
+            env[i18n.ENV_LANG] = lang   # 注册表写不进去时也能换过去
+        if self.instance_server is not None:
+            self.instance_server.close()   # 不然新的那个会以为已经在运行，把这个叫出来就退出了
+        try:
+            self.launch_process(restart_command(), env)
+        except Exception as exc:
+            logger.warning(tr("重启失败：%s"), exc)
+            if self.instance_server is not None:
+                self.instance_server.listen(_instance_name())
+            self.inform(both("语言", "Language"), tr("没能重启：{error}\n请从托盘菜单退出，再重新打开助手。", error=exc))
+            return False
+        logger.info(tr("重启助手"))
         self.quit()
         return True
 
@@ -561,12 +642,30 @@ class HelperApp(QObject):
         self._app.quit()
 
 
+def restart_command() -> list[str]:
+    """重新打开助手的命令：打包后就是 exe 自己，从源码运行时是 python -m aram_helper。"""
+    if getattr(sys, "frozen", False):
+        return [sys.executable]
+    return [sys.executable, "-m", "aram_helper"]
+
+
+def _launch_detached(command: list[str], env: dict[str, str]) -> None:
+    """在后台打开一个新进程，不等它，这个进程退出也不影响它。"""
+    flags = 0
+    if sys.platform == "win32":
+        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    folder = os.path.dirname(command[0]) if getattr(sys, "frozen", False) else None
+    subprocess.Popen(command, env=env, cwd=folder, creationflags=flags, close_fds=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def run() -> int:
     # 打包成窗口程序时没有控制台（入口已经把 stdout/stderr 换成了空设备）
     has_console = not getattr(sys, "frozen", False)
     updated_from = update.take_updated_from()   # 由更新脚本打开时，更新前的版本号
+    i18n.init()   # 这次用哪种语言（入口已经定过的话不变）
     app = QApplication.instance() or QApplication(sys.argv)
-    app.setApplicationName(APP_NAME)
+    app.setApplicationName(tr(APP_NAME))
     app.setWindowIcon(app_icon())
     app.setQuitOnLastWindowClosed(False)
 
@@ -578,11 +677,12 @@ def run() -> int:
     server.listen(name)
 
     helper = HelperApp(app, start_worker=False)
+    helper.instance_server = server
     setup_logging(helper.log_bridge, console=has_console)
-    logger.info("程序已启动")
+    logger.info(tr("程序已启动（%s）"), i18n.LANGUAGE_NAMES[i18n.language()])
     applied = yield_to_game()
     if applied:
-        logger.info("已设为%s：游戏要用 CPU 时先让游戏用", "、".join(applied))
+        logger.info(tr("已设为%s：游戏要用 CPU 时先让游戏用"), i18n.sep().join(applied))
     if updated_from:
         helper.show_updated(updated_from)
 

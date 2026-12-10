@@ -1,0 +1,238 @@
+{
+ "4": {
+  "slug": "twistedfate",
+  "riotId": "TwistedFate",
+  "icon": "assets/champion/4-6f3d7d0f980b.webp",
+  "name": "Twisted Fate",
+  "title": "the Card Master"
+ },
+ "5": {
+  "slug": "xinzhao",
+  "riotId": "XinZhao",
+  "icon": "assets/champion/5-2d48c443d008.webp",
+  "name": "Xin Zhao",
+  "title": "the Seneschal of Demacia"
+ },
+ "7": {
+  "slug": "leblanc",
+  "riotId": "Leblanc",
+  "icon": "assets/champion/7-65456324d05a.webp",
+  "name": "LeBlanc",
+  "title": "the Deceiver",
+  "balance": {
+   "modifiers": [
+    {
+     "key": "abilityHaste",
+     "unit": "number",
+     "value": 20
+    },
+    {
+     "key": "damageDealt",
+     "unit": "percent",
+     "value": 0.1
+    },
+    {
+     "key": "damageTaken",
+     "unit": "percent",
+     "value": -0.1
+    }
+   ],
+   "abilityChanges": []
+  }
+ },
+ "10": {
+  "slug": "kayle",
+  "riotId": "Kayle",
+  "icon": "assets/champion/10-7e5c38815189.webp",
+  "name": "Kayle",
+  "title": "the Righteous",
+  "balance": {
+   "modifiers": [
+    {
+     "key": "damageDealt",
+     "unit": "percent",
+     "value": -0.05
+    },
+    {
+     "key": "damageTaken",
+     "unit": "percent",
+     "value": 0.1
+    }
+   ],
+   "abilityChanges": []
+  }
+ },
+ "22": {
+  "slug": "ashe",
+  "riotId": "Ashe",
+  "icon": "assets/champion/22-4195f3b66fb9.webp",
+  "name": "Ashe",
+  "title": "the Frost Archer"
+ },
+ "25": {
+  "slug": "morgana",
+  "riotId": "Morgana",
+  "icon": "assets/champion/25-6e081bba5b34.webp",
+  "name": "Morgana",
+  "title": "the Fallen"
+ },
+ "37": {
+  "slug": "sona",
+  "riotId": "Sona",
+  "icon": "assets/champion/37-b296344115f3.webp",
+  "name": "Sona",
+  "title": "Maven of the Strings"
+ },
+ "78": {
+  "slug": "poppy",
+  "riotId": "Poppy",
+  "icon": "assets/champion/78-4277a5d5f0e8.webp",
+  "name": "Poppy",
+  "title": "Keeper of the Hammer"
+ },
+ "84": {
+  "slug": "akali",
+  "riotId": "Akali",
+  "icon": "assets/champion/84-d4104ff8d79c.webp",
+  "name": "Akali",
+  "title": "the Rogue Assassin",
+  "balance": {
+   "modifiers": [
+    {
+     "key": "damageTaken",
+     "unit": "percent",
+     "value": -0.05
+    },
+    {
+     "key": "energyRegen",
+     "unit": "percent",
+     "value": 0.2
+    },
+    {
+     "key": "tenacity",
+     "unit": "percent",
+     "value": 0.2
+    }
+   ],
+   "abilityChanges": [
+    {
+     "ability": "Assassin's Mark",
+     "key": "P",
+     "description": "Dealing spell damage to a champion creates a ring of energy around them. Exiting that ring empowers Akali's next Attack with bonus range and damage.",
+     "lines": [
+      "Ability Power Ratio changed to 65% from 55%."
+     ]
+    },
+    {
+     "ability": "Five Point Strike",
+     "key": "Q",
+     "description": "Akali throws out five kunai, dealing damage based on her bonus Attack Damage and Ability Power and slowing.",
+     "lines": [
+      "Ability Power Ratio changed to 70% from 60%."
+     ]
+    },
+    {
+     "ability": "Perfect Execution",
+     "key": "R",
+     "description": "Akali leaps in a direction, damaging enemies she strikes. Re-cast: Akali dashes in a direction, executing all enemies she strikes.",
+     "lines": [
+      "Cooldown changed to 90 / 75 / 60 from 120 / 90 / 60.",
+      "Ability Power Ratio (stage 1) changed to 40% from 30%.",
+      "Ability Power Ratio (stage 2) changed to 40% from 30%."
+     ]
+    }
+   ]
+  }
+ },
+ "86": {
+  "slug": "garen",
+  "riotId": "Garen",
+  "icon": "assets/champion/86-b9a5e5dd0854.webp",
+  "name": "Garen",
+  "title": "The Might of Demacia"
+ },
+ "89": {
+  "slug": "leona",
+  "riotId": "Leona",
+  "icon": "assets/champion/89-e545932beba0.webp",
+  "name": "Leona",
+  "title": "the Radiant Dawn"
+ },
+ "114": {
+  "slug": "fiora",
+  "riotId": "Fiora",
+  "icon": "assets/champion/114-f7e51288180c.webp",
+  "name": "Fiora",
+  "title": "the Grand Duelist"
+ },
+ "157": {
+  "slug": "yasuo",
+  "riotId": "Yasuo",
+  "icon": "assets/champion/157-617df344cd83.webp",
+  "name": "Yasuo",
+  "title": "the Unforgiven",
+  "balance": {
+   "modifiers": [],
+   "abilityChanges": [
+    {
+     "ability": "Wind Wall",
+     "key": "W",
+     "description": "Creates a moving wall that blocks all enemy projectiles for 4 seconds.",
+     "lines": [
+      "Cooldown changed to 27 / 25 / 23 / 21 / 19 from 25 / 23 / 21 / 19 / 17."
+     ]
+    }
+   ]
+  }
+ },
+ "200": {
+  "slug": "belveth",
+  "riotId": "Belveth",
+  "icon": "assets/champion/200-bbce62a4204e.webp",
+  "name": "Bel'Veth",
+  "title": "the Empress of the Void"
+ },
+ "223": {
+  "slug": "tahmkench",
+  "riotId": "TahmKench",
+  "icon": "assets/champion/223-0409bb8a3b32.webp",
+  "name": "Tahm Kench",
+  "title": "The River King"
+ },
+ "412": {
+  "slug": "thresh",
+  "riotId": "Thresh",
+  "icon": "assets/champion/412-f78544ca9d9b.webp",
+  "name": "Thresh",
+  "title": "the Chain Warden"
+ },
+ "526": {
+  "slug": "rell",
+  "riotId": "Rell",
+  "icon": "assets/champion/526-cab0ff6ea204.webp",
+  "name": "Rell",
+  "title": "the Iron Maiden",
+  "balance": {
+   "modifiers": [
+    {
+     "key": "damageDealt",
+     "unit": "percent",
+     "value": -0.05
+    },
+    {
+     "key": "shielding",
+     "unit": "percent",
+     "value": -0.1
+    }
+   ],
+   "abilityChanges": []
+  }
+ },
+ "887": {
+  "slug": "gwen",
+  "riotId": "Gwen",
+  "icon": "assets/champion/887-52f020b016e8.webp",
+  "name": "Gwen",
+  "title": "The Hallowed Seamstress"
+ }
+}

@@ -10,6 +10,9 @@
   4. 打开新的（或恢复的）助手，删掉 _update。
 不需要管理员权限，不碰英雄联盟的任何文件；程序文件夹里你自己放的文件不动。
 
+界面语言（中文 / English）用程序传进来的 -Lang；没给时看环境变量 ARAM_HELPER_LANG，再没有就按 Windows 显示语言。
+更新完打开新版本时把语言也传过去（环境变量 ARAM_HELPER_LANG），新版本和更新前用同一种语言。
+
 退出码：0 更新完成；2 文件夹或新版本不对，什么都没动；3 程序一直没退出，什么都没动；
         4 更新失败，已经恢复原来的版本；5 更新失败，恢复时也出了问题（旧文件留在 _update\old）。
 这个文件必须保存成带 BOM 的 UTF-8，Windows PowerShell 5.1 才能读对里面的中文。
@@ -24,15 +27,34 @@ param(
     [int]$RetrySeconds = 15,    # 文件被占用（比如杀毒软件正在扫描新文件）时重试多久
     [switch]$Silent,            # 不弹任何窗口，结果打印出来（自动测试用）
     [switch]$NoLaunch,          # 完成后不打开程序（自动测试用）
-    [switch]$CleanupScript      # 结束时删掉脚本自己（程序会先把脚本复制到临时文件夹再运行）
+    [switch]$CleanupScript,     # 结束时删掉脚本自己（程序会先把脚本复制到临时文件夹再运行）
+    [string]$Lang = ''          # 界面语言 zh-CN / en-US
 )
 
 $ErrorActionPreference = 'Stop'
+
+function Get-UiLanguage {
+    foreach ($value in $Lang, $env:ARAM_HELPER_LANG) {
+        if ($value -like 'zh*') { return 'zh-CN' }
+        if ($value -like 'en*') { return 'en-US' }
+    }
+    if ([System.Globalization.CultureInfo]::CurrentUICulture.Name -like 'zh*') { return 'zh-CN' }
+    return 'en-US'
+}
+$UiLanguage = Get-UiLanguage
+$English = $UiLanguage -eq 'en-US'
+# 按界面语言选一句：Tr '中文' 'English'
+function Tr([string]$Zh, [string]$En) {
+    if ($English) { return $En }
+    return $Zh
+}
+
 $ExeName = 'AramHexHelper.exe'
 $ProcessName = 'AramHexHelper'
-$AppTitle = '海克斯大乱斗助手'
+$AppTitle = Tr '海克斯大乱斗助手' 'ARAM Mayhem Helper'
+$BoxTitle = Tr "$AppTitle - 更新" "$AppTitle - Update"
 $ReleasesUrl = 'https://github.com/HHCreator/aram-hextech-helper/releases/latest'
-$TryAgain = '可以在程序里再点一次“检查更新”，或者到下载页手动下载：'
+$TryAgain = Tr '可以在程序里再点一次“检查更新”，或者到下载页手动下载：' 'You can click "Check for updates" in the helper again, or download it by hand from the download page:'
 
 function Show-Box([string]$Text, [string]$Icon = 'Information') {
     if ($Silent) {
@@ -43,7 +65,7 @@ function Show-Box([string]$Text, [string]$Icon = 'Information') {
     $owner = New-Object System.Windows.Forms.Form
     $owner.TopMost = $true   # 没有控制台窗口时，对话框也要显示在最前面
     try {
-        [void][System.Windows.Forms.MessageBox]::Show($owner, $Text, "$AppTitle - 更新", 'OK', $Icon)
+        [void][System.Windows.Forms.MessageBox]::Show($owner, $Text, $BoxTitle, 'OK', $Icon)
     } finally {
         $owner.Dispose()
     }
@@ -67,7 +89,7 @@ function Get-ErrorText($ErrorRecord) {
 try {
     $AppDir = [System.IO.Path]::GetFullPath($AppDir.Trim().Trim('"'))
 } catch {
-    Show-Box "文件夹路径不对，没有更新：`n$AppDir" 'Warning'
+    Show-Box (Tr "文件夹路径不对，没有更新：`n$AppDir" "The folder path is not valid. Nothing was updated:`n$AppDir") 'Warning'
     Finish 2
 }
 if ($AppDir.Length -gt 3) { $AppDir = $AppDir.TrimEnd('\') }
@@ -76,7 +98,7 @@ $ExePath = Join-Path $AppDir $ExeName
 $UpdateDir = Join-Path $AppDir '_update'
 $NewDir = Join-Path $UpdateDir 'new'
 $OldDir = Join-Path $UpdateDir 'old'
-$Target = if ($ToVersion) { "$AppTitle v$ToVersion" } else { "新版本的$AppTitle" }
+$Target = if ($ToVersion) { "$AppTitle v$ToVersion" } else { Tr "新版本的$AppTitle" "the new version of $AppTitle" }
 
 # 先离开程序文件夹（当前目录在里面时，里面的东西挪不动）
 try { [System.IO.Directory]::SetCurrentDirectory([System.IO.Path]::GetTempPath()) } catch { }
@@ -87,7 +109,7 @@ $IsOurs = (Test-Path -LiteralPath $ExePath -PathType Leaf) -or
 $NewReady = (Test-Path -LiteralPath (Join-Path $NewDir $ExeName) -PathType Leaf) -and
             (Test-Path -LiteralPath (Join-Path $NewDir '_internal\aram_helper') -PathType Container)
 if (-not $IsOurs -or -not $NewReady) {
-    Show-Box "没找到要更新的程序或者下载好的新版本，什么都没动：`n$AppDir`n`n$TryAgain`n$ReleasesUrl" 'Warning'
+    Show-Box (Tr "没找到要更新的程序或者下载好的新版本，什么都没动：`n$AppDir`n`n$TryAgain`n$ReleasesUrl" "Could not find the program to update or the downloaded new version. Nothing was changed:`n$AppDir`n`n$TryAgain`n$ReleasesUrl") 'Warning'
     Finish 2
 }
 
@@ -115,8 +137,14 @@ foreach ($proc in (Get-OurProcesses)) {
 }
 if ((Get-OurProcesses).Count -gt 0) {
     try { Remove-Item -LiteralPath $UpdateDir -Recurse -Force -ErrorAction SilentlyContinue } catch { }
-    Show-Box ("$AppTitle 一直没有退出，没有更新，原来的版本照常能用。`n" +
-              '可以先从托盘菜单退出助手，再打开它点一次“检查更新”。') 'Warning'
+    if ($English) {
+        $text = "$AppTitle did not exit, so nothing was updated. The current version still works.`n" +
+                'You can quit the helper from the tray menu first, then open it and click "Check for updates" again.'
+    } else {
+        $text = "$AppTitle 一直没有退出，没有更新，原来的版本照常能用。`n" +
+                '可以先从托盘菜单退出助手，再打开它点一次“检查更新”。'
+    }
+    Show-Box $text 'Warning'
     Finish 3
 }
 
@@ -134,7 +162,10 @@ function Move-WithRetry([string]$From, [string]$To) {
             }
             return
         } catch {
-            if ((Get-Date) -ge $deadline) { throw "挪不动 $From（$(Get-ErrorText $_)）" }
+            if ((Get-Date) -ge $deadline) {
+                $reason = Get-ErrorText $_
+                throw (Tr "挪不动 $From（$reason）" "Could not move $From ($reason)")
+            }
             Start-Sleep -Milliseconds 500
         }
     }
@@ -184,11 +215,14 @@ try {
     $Failure = Get-ErrorText $_
 }
 
+# 打开的程序（新版本，或者恢复的原来的版本）和更新前用同一种语言
+$env:ARAM_HELPER_LANG = $UiLanguage
+
 if (-not $Failure) {
     $env:ARAM_HELPER_UPDATED_FROM = $FromVersion
     Start-App
     [void](Remove-WithRetry $UpdateDir)
-    if ($Silent) { Write-Host "已更新到 $Target" }
+    if ($Silent) { Write-Host (Tr "已更新到 $Target" "Updated to $Target") }
     Finish 0
 }
 
@@ -201,7 +235,7 @@ for ($i = $MovedNew.Count - 1; $i -ge 0; $i--) {
     try {
         Move-WithRetry $path (Join-Path $NewDir $name)
     } catch {
-        if (-not (Remove-WithRetry $path)) { $RollbackProblems.Add("新版本的 $name 拿不走") }
+        if (-not (Remove-WithRetry $path)) { $RollbackProblems.Add((Tr "新版本的 $name 拿不走" "Could not take out the new version's $name")) }
     }
 }
 for ($i = $MovedOld.Count - 1; $i -ge 0; $i--) {
@@ -209,20 +243,35 @@ for ($i = $MovedOld.Count - 1; $i -ge 0; $i--) {
     try {
         Move-WithRetry (Join-Path $OldDir $name) (Join-Path $AppDir $name)
     } catch {
-        $RollbackProblems.Add("原来的 $name 挪不回去（$(Get-ErrorText $_)）")
+        $reason = Get-ErrorText $_
+        $RollbackProblems.Add((Tr "原来的 $name 挪不回去（$reason）" "Could not move the original $name back ($reason)"))
     }
 }
 
 if ($RollbackProblems.Count -eq 0) {
     [void](Remove-WithRetry $UpdateDir)
-    Show-Box ("没能更新到 $Target，已经恢复成原来的版本，可以照常使用。`n`n原因：$Failure`n`n" +
-              "可以重启电脑后再试一次。$TryAgain`n$ReleasesUrl") 'Warning'
+    if ($English) {
+        $text = "Could not update to $Target. The original version has been restored and works as before.`n`n" +
+                "Reason: $Failure`n`nYou can restart the computer and try again. $TryAgain`n$ReleasesUrl"
+    } else {
+        $text = "没能更新到 $Target，已经恢复成原来的版本，可以照常使用。`n`n原因：$Failure`n`n" +
+                "可以重启电脑后再试一次。$TryAgain`n$ReleasesUrl"
+    }
+    Show-Box $text 'Warning'
     Start-App
     Finish 4
 }
 
 # 恢复也出了问题：旧文件还在 _update\old 里，不能删
-Show-Box ("没能更新到 $Target，恢复原来的版本时也出了问题：`n" + (($RollbackProblems | ForEach-Object { "· $_" }) -join "`n") +
-          "`n`n更新失败的原因：$Failure`n`n原来的文件在：$OldDir`n" +
-          "请到下载页重新下载，解压到新的文件夹：`n$ReleasesUrl") 'Error'
+$problemLines = ($RollbackProblems | ForEach-Object { "· $_" }) -join "`n"
+if ($English) {
+    $text = "Could not update to $Target, and restoring the original version also ran into problems:`n$problemLines" +
+            "`n`nWhy the update failed: $Failure`n`nThe original files are in: $OldDir`n" +
+            "Please download it again from the download page and unzip it into a new folder:`n$ReleasesUrl"
+} else {
+    $text = "没能更新到 $Target，恢复原来的版本时也出了问题：`n$problemLines" +
+            "`n`n更新失败的原因：$Failure`n`n原来的文件在：$OldDir`n" +
+            "请到下载页重新下载，解压到新的文件夹：`n$ReleasesUrl"
+}
+Show-Box $text 'Error'
 Finish 5

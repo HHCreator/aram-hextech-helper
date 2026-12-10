@@ -16,9 +16,16 @@ from pathlib import Path
 
 from PIL import Image
 
-FILE_PREFIX = "海克斯助手诊断"
-TEXT_NAME = "诊断信息.txt"
-CAPTURE_NAME = "海克斯截图.png"
+from aram_helper.i18n import N_, tr
+
+FILE_PREFIX = N_("海克斯助手诊断")
+TEXT_NAME = N_("诊断信息.txt")
+CAPTURE_NAME = N_("海克斯截图.png")
+
+
+def capture_name() -> str:
+    """zip 里截图的文件名（跟着界面语言）。"""
+    return tr(CAPTURE_NAME)
 
 
 def default_folder() -> Path:
@@ -52,7 +59,7 @@ def suffix_for(capture: Image.Image | None) -> str:
 
 def suggested_name(capture: Image.Image | None = None, now: float | None = None) -> str:
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
-    return f"{FILE_PREFIX}_{stamp}{suffix_for(capture)}"
+    return f"{tr(FILE_PREFIX)}_{stamp}{suffix_for(capture)}"
 
 
 def write_diagnostics(path: Path, text: str, capture: Image.Image | None = None) -> Path:
@@ -68,8 +75,8 @@ def write_diagnostics(path: Path, text: str, capture: Image.Image | None = None)
     png = io.BytesIO()
     capture.save(png, format="PNG")
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr(TEXT_NAME, data)
-        zf.writestr(CAPTURE_NAME, png.getvalue())
+        zf.writestr(tr(TEXT_NAME), data)
+        zf.writestr(capture_name(), png.getvalue())
     return path
 
 

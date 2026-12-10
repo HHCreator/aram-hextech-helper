@@ -1,4 +1,4 @@
-"""主窗口：在任务栏里显示，看各环节的状态、开关小窗、建快捷方式、导出或复制诊断信息、检查更新、卸载。
+"""主窗口：在任务栏里显示，看各环节的状态、开关小窗、建快捷方式、导出或复制诊断信息、检查更新、换语言、卸载。
 
 最小化或点关闭都会收进托盘，程序继续在后台运行；从托盘菜单“退出”才真正关掉。
 桌面和开始菜单里都还没有快捷方式时，顶上提示一次“创建桌面快捷方式”（点 × 这次不再提示，不记到硬盘上）。
@@ -15,6 +15,7 @@ from PySide6.QtCore import QEvent, QStandardPaths, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QGuiApplication, QShowEvent
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -29,12 +30,19 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from aram_helper import __version__
+from aram_helper import __version__, i18n
 from aram_helper.data import name_locale_for
 from aram_helper.game.augment_watcher import LOCALE_LABEL, AugmentSnapshot
 from aram_helper.game.watcher import IN_GAME_PHASES, Snapshot
+from aram_helper.i18n import N_, tr
 from aram_helper.shortcuts import DESKTOP, OTHER, OURS, START_MENU
-from aram_helper.ui.diagnostics import default_folder, reveal_in_folder, suggested_name, write_diagnostics
+from aram_helper.ui.diagnostics import (
+    capture_name,
+    default_folder,
+    reveal_in_folder,
+    suggested_name,
+    write_diagnostics,
+)
 from aram_helper.ui.icon import app_icon
 
 logger = logging.getLogger(__name__)
@@ -42,7 +50,7 @@ logger = logging.getLogger(__name__)
 MAX_LOG_LINES = 500
 MAX_OCR_TEXT = 240
 # 数据加载失败时告诉用户怎么办
-DATA_HINT = "能打开 aramkit.com 或 aramkit.cn 其中一个网站就能用，程序会自动换着试；都打不开时请检查网络或代理设置"
+DATA_HINT = N_("能打开 aramkit.com 或 aramkit.cn 其中一个网站就能用，程序会自动换着试；都打不开时请检查网络或代理设置")
 
 STYLE = """
 QWidget { font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; font-size: 13px; }
@@ -53,6 +61,7 @@ QWidget { font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; font
 #updateButton:hover { text-decoration: underline; }
 #updateButton:disabled { color: #7a8194; }
 #updateButton[highlight="true"] { color: #1f9d55; font-weight: bold; }
+#language { padding: 1px 6px; }
 QGroupBox { font-weight: bold; margin-top: 8px; }
 QGroupBox QLabel, QGroupBox QCheckBox { font-weight: normal; }
 #fieldName { color: #7a8194; }
@@ -64,19 +73,30 @@ QPlainTextEdit { font-family: Consolas, "Microsoft YaHei UI", monospace; font-si
 #hint QToolButton { border: none; color: #7a8194; font-size: 15px; padding: 0 4px; }
 """
 
-HINT_OFFER = "每次都要打开文件夹才能启动？在桌面放一个快捷方式，以后双击图标就能打开。"
-HINT_REPLACE = "桌面上的“海克斯大乱斗助手”打开的是另一个文件夹里的程序（可能是旧版本）。改成打开这一个吗？"
-HINT_DONE = "已在桌面创建“海克斯大乱斗助手”，以后双击它就能打开。"
+HINT_OFFER = N_("每次都要打开文件夹才能启动？在桌面放一个快捷方式，以后双击图标就能打开。")
+HINT_REPLACE = N_("桌面上的“海克斯大乱斗助手”打开的是另一个文件夹里的程序（可能是旧版本）。改成打开这一个吗？")
+HINT_DONE = N_("已在桌面创建“海克斯大乱斗助手”，以后双击它就能打开。")
 # 创建成功的提示显示多久（毫秒）
 HINT_DONE_MS = 8000
+# 状态里的各项：（键，名称）。诊断信息里也按这个顺序列出来
+FIELDS = (
+    ("client", N_("客户端")),
+    ("phase", N_("阶段")),
+    ("locale", N_("游戏语言")),
+    ("champion", N_("我的英雄")),
+    ("augments", N_("海克斯识别")),
+    ("chosen", N_("这局已选")),
+    ("ocr", N_("识别到的文字")),
+    ("data", N_("数据")),
+)
 
 
 def locale_text(locale: str) -> str:
     if not locale:
-        return "未知"
+        return tr("未知")
     name_locale = name_locale_for(locale)
-    label = LOCALE_LABEL.get(name_locale or "", "不支持")
-    return f"{label}（{locale}）"
+    label = tr(LOCALE_LABEL.get(name_locale or "", N_("不支持")))
+    return tr("{language}（{code}）", language=label, code=locale)
 
 
 class MainWindow(QWidget):
@@ -88,11 +108,12 @@ class MainWindow(QWidget):
     uninstall_requested = Signal()
     shortcut_toggled = Signal(str, bool)   # (DESKTOP / START_MENU, 要不要)
     check_update_requested = Signal()
+    language_requested = Signal(str)   # 选了哪种语言（i18n.ZH / i18n.EN）
     shown = Signal()
 
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("海克斯大乱斗助手")
+        self.setWindowTitle(tr("海克斯大乱斗助手"))
         self.setWindowIcon(app_icon())
         self.setStyleSheet(STYLE)
         self.tray_available = False   # 由主程序设置：没有托盘时，关窗口就是退出
@@ -117,21 +138,32 @@ class MainWindow(QWidget):
         header = QHBoxLayout()
         logo = QLabel()
         logo.setPixmap(app_icon().pixmap(40, 40))
-        title = QLabel("海克斯大乱斗助手")
+        title = QLabel(tr("海克斯大乱斗助手"))
         title.setObjectName("appTitle")
         self.version_label = QLabel(f"v{__version__}")
         self.version_label.setObjectName("version")
         # 只在点的时候联网问 GitHub（见 ui/updater.py）
-        self.update_button = QPushButton("检查更新")
+        self.update_button = QPushButton(tr("检查更新"))
         self.update_button.setObjectName("updateButton")
         self.update_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.update_button.setToolTip("看看 GitHub 上有没有新版本（只在点的时候联网）")
+        self.update_button.setToolTip(tr("看看 GitHub 上有没有新版本（只在点的时候联网）"))
         self.update_button.clicked.connect(self.check_update_requested.emit)
         header.addWidget(logo)
         header.addWidget(title)
         header.addWidget(self.version_label, 0, Qt.AlignmentFlag.AlignBottom)
         header.addWidget(self.update_button, 0, Qt.AlignmentFlag.AlignBottom)
         header.addStretch(1)
+        # 界面语言：每种语言用它自己的文字写，换了会问要不要重启（见 ui/app.py）
+        self.language_box = QComboBox()
+        self.language_box.setObjectName("language")
+        for code, name in i18n.LANGUAGE_NAMES.items():
+            self.language_box.addItem(name, code)
+        self.language_box.setCurrentIndex(self.language_box.findData(i18n.language()))
+        self.language_box.setToolTip(i18n.both("界面语言（换了要重启助手）", "Language (restarts the helper)"))
+        # activated 只在用户选的时候发出，程序里改选中项不会误触发
+        self.language_box.activated.connect(
+            lambda index: self.language_requested.emit(self.language_box.itemData(index)))
+        header.addWidget(self.language_box, 0, Qt.AlignmentFlag.AlignTop)
         root.addLayout(header)
 
         # 还没有快捷方式时的提示条
@@ -139,13 +171,13 @@ class MainWindow(QWidget):
         self.hint.setObjectName("hint")
         hint_layout = QHBoxLayout(self.hint)
         hint_layout.setContentsMargins(10, 6, 4, 6)
-        self.hint_text = QLabel(HINT_OFFER)
+        self.hint_text = QLabel(tr(HINT_OFFER))
         self.hint_text.setWordWrap(True)
-        self.hint_button = QPushButton("创建桌面快捷方式")
+        self.hint_button = QPushButton(tr("创建桌面快捷方式"))
         self.hint_button.clicked.connect(lambda: self.shortcut_toggled.emit(DESKTOP, True))
         hint_close = QToolButton()
         hint_close.setText("×")
-        hint_close.setToolTip("这次不再提示（以后可以在下面“快捷方式”里勾选）")
+        hint_close.setToolTip(tr("这次不再提示（以后可以在下面“快捷方式”里勾选）"))
         hint_close.clicked.connect(self.close_hint)
         hint_layout.addWidget(self.hint_text, 1)
         hint_layout.addWidget(self.hint_button)
@@ -153,23 +185,14 @@ class MainWindow(QWidget):
         self.hint.hide()
         root.addWidget(self.hint)
 
-        status_box = QGroupBox("当前状态")
+        status_box = QGroupBox(tr("当前状态"))
         form = QFormLayout(status_box)
         form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
         form.setHorizontalSpacing(14)
         form.setVerticalSpacing(6)
         self._fields: dict[str, QLabel] = {}
-        for key, label in (
-            ("client", "客户端"),
-            ("phase", "阶段"),
-            ("locale", "游戏语言"),
-            ("champion", "我的英雄"),
-            ("augments", "海克斯识别"),
-            ("chosen", "这局已选"),
-            ("ocr", "识别到的文字"),
-            ("data", "数据"),
-        ):
-            name = QLabel(label)
+        for key, label in FIELDS:
+            name = QLabel(tr(label))
             name.setObjectName("fieldName")
             value = QLabel("-")
             value.setWordWrap(True)
@@ -178,13 +201,13 @@ class MainWindow(QWidget):
             self._fields[key] = value
         root.addWidget(status_box)
 
-        options = QGroupBox("小窗")
+        options = QGroupBox(tr("小窗"))
         opt_layout = QVBoxLayout(options)
-        self._tier_check = QCheckBox("选人时显示英雄强度、平衡调整、召唤师技能和加点")
-        self._build_check = QCheckBox("对局中显示出装和加点小窗")
-        self._overlay_check = QCheckBox("对局中在海克斯卡片上显示评级（游戏需要无边框模式）")
-        self._synergy_check = QCheckBox("评级下面显示和装备、海克斯的联动（已有的 / 可以去配的）")
-        self._synergy_check.setToolTip("身上的装备从游戏的只读接口取；这局选了哪张海克斯按选择界面关掉前鼠标停在哪张卡上推测")
+        self._tier_check = QCheckBox(tr("选人时显示英雄强度、平衡调整、召唤师技能和加点"))
+        self._build_check = QCheckBox(tr("对局中显示出装和加点小窗"))
+        self._overlay_check = QCheckBox(tr("对局中在海克斯卡片上显示评级（游戏需要无边框模式）"))
+        self._synergy_check = QCheckBox(tr("评级下面显示和装备、海克斯的联动（已有的 / 可以去配的）"))
+        self._synergy_check.setToolTip(tr("身上的装备从游戏的只读接口取；这局选了哪张海克斯按选择界面关掉前鼠标停在哪张卡上推测"))
         for box, signal in (
             (self._tier_check, self.tier_option_changed),
             (self._build_check, self.build_option_changed),
@@ -196,12 +219,12 @@ class MainWindow(QWidget):
             opt_layout.addWidget(box)
         root.addWidget(options)
 
-        self.links_box = QGroupBox("快捷方式")
+        self.links_box = QGroupBox(tr("快捷方式"))
         links_layout = QHBoxLayout(self.links_box)
-        self.desktop_check = QCheckBox("桌面")
-        self.start_menu_check = QCheckBox("开始菜单（按 Win 键搜“海克斯”就能找到）")
+        self.desktop_check = QCheckBox(tr("桌面"))
+        self.start_menu_check = QCheckBox(tr("开始菜单（按 Win 键搜“海克斯”就能找到）"))
         for box, place in ((self.desktop_check, DESKTOP), (self.start_menu_check, START_MENU)):
-            box.setToolTip("勾上就创建一个叫“海克斯大乱斗助手”的快捷方式，取消就删掉它；卸载时也会一起删掉")
+            box.setToolTip(tr("勾上就创建一个叫“海克斯大乱斗助手”的快捷方式，取消就删掉它；卸载时也会一起删掉"))
             # clicked 只在用户点的时候发出，程序里改勾选状态不会误触发
             box.clicked.connect(lambda checked, p=place: self.shortcut_toggled.emit(p, checked))
             links_layout.addWidget(box)
@@ -209,7 +232,7 @@ class MainWindow(QWidget):
         self.links_box.hide()   # 从源码运行时没有 exe，不显示
         root.addWidget(self.links_box)
 
-        log_box = QGroupBox("运行记录")
+        log_box = QGroupBox(tr("运行记录"))
         log_layout = QVBoxLayout(log_box)
         self._log = QPlainTextEdit()
         self._log.setReadOnly(True)
@@ -219,20 +242,20 @@ class MainWindow(QWidget):
         root.addWidget(log_box, 1)
 
         buttons = QHBoxLayout()
-        self._export = QPushButton("导出诊断文件")
-        self._export.setToolTip("把状态、运行记录和最近一次海克斯截图存成一个文件（位置自己选，默认桌面），"
-                                "并打开所在文件夹，出问题时直接把文件发出去")
+        self._export = QPushButton(tr("导出诊断文件"))
+        self._export.setToolTip(tr("把状态、运行记录和最近一次海克斯截图存成一个文件（位置自己选，默认桌面），"
+                                   "并打开所在文件夹，出问题时直接把文件发出去"))
         self._export.clicked.connect(lambda: self.export_diagnostics())
-        self._copy = QPushButton("复制")
-        self._copy.setToolTip("只把文字版诊断信息复制到剪贴板")
+        self._copy = QPushButton(tr("复制"))
+        self._copy.setToolTip(tr("只把文字版诊断信息复制到剪贴板"))
         self._copy.clicked.connect(self._copy_diagnostics)
-        self._uninstall = QPushButton("卸载…")
-        self._uninstall.setToolTip("关掉程序，删掉程序文件和 Windows 记下的托盘图标、通知设置等记录；"
-                                   "不动游戏文件，也不删导出的诊断文件")
+        self._uninstall = QPushButton(tr("卸载…"))
+        self._uninstall.setToolTip(tr("关掉程序，删掉程序文件和 Windows 记下的托盘图标、通知设置等记录；"
+                                      "不动游戏文件，也不删导出的诊断文件"))
         self._uninstall.clicked.connect(self.uninstall_requested.emit)
-        to_tray = QPushButton("收到托盘")
+        to_tray = QPushButton(tr("收到托盘"))
         to_tray.clicked.connect(self.hide_to_tray)
-        quit_button = QPushButton("退出")
+        quit_button = QPushButton(tr("退出"))
         quit_button.clicked.connect(self.quit_requested.emit)
         buttons.addWidget(self._export)
         buttons.addWidget(self._copy)
@@ -254,6 +277,14 @@ class MainWindow(QWidget):
             box.setChecked(value)
             box.blockSignals(False)
 
+    # ---- 语言 -----------------------------------------------------------
+
+    def set_language(self, lang: str) -> None:
+        """语言下拉框选中 lang（托盘菜单里换了语言、或者点了“稍后”时跟着改）。"""
+        index = self.language_box.findData(lang)
+        if index >= 0:
+            self.language_box.setCurrentIndex(index)
+
     # ---- 更新 -----------------------------------------------------------
 
     def set_update_button(self, text: str, tooltip: str, highlight: bool, enabled: bool = True) -> None:
@@ -267,7 +298,7 @@ class MainWindow(QWidget):
 
     def show_updated(self, from_version: str) -> None:
         """刚由更新脚本打开：版本号旁边写一句“已从 vX 更新”。"""
-        self.version_label.setText(f"v{__version__}（已从 v{from_version} 更新）")
+        self.version_label.setText(tr("v{current}（已从 v{previous} 更新）", current=__version__, previous=from_version))
         self.version_label.setProperty("updated", True)
         self.version_label.style().unpolish(self.version_label)
         self.version_label.style().polish(self.version_label)
@@ -289,11 +320,11 @@ class MainWindow(QWidget):
             return
         if offer:
             replace = states.get(DESKTOP) == OTHER
-            self._show_hint("offer", HINT_REPLACE if replace else HINT_OFFER,
-                            "改成这一个" if replace else "创建桌面快捷方式")
+            self._show_hint("offer", tr(HINT_REPLACE if replace else HINT_OFFER),
+                            tr("改成这一个") if replace else tr("创建桌面快捷方式"))
         elif self._hint_mode == "offer" and states.get(DESKTOP) == OURS:
             # 刚从提示条里建好：告诉一声，过一会儿自己收起来
-            self._show_hint("done", HINT_DONE)
+            self._show_hint("done", tr(HINT_DONE))
             QTimer.singleShot(HINT_DONE_MS, self._hide_done_hint)
         elif self._hint_mode != "done":
             self._hint_mode = ""
@@ -331,7 +362,7 @@ class MainWindow(QWidget):
     def show_snapshot(self, snap: Snapshot) -> None:
         self._phase = snap.phase
         if snap.connected:
-            self._set("client", "已连接", "ok")
+            self._set("client", tr("已连接"), "ok")
             self._set("phase", snap.status)
         else:
             self._set("client", snap.status, "warn")
@@ -354,39 +385,42 @@ class MainWindow(QWidget):
             self._data_source = snap.data_source
         if not self._data_version:
             if snap.data_error:
-                self._set("data", f"ARAMKit 数据加载失败：{snap.data_error}。{DATA_HINT}", "warn")
+                self._set("data", tr("ARAMKit 数据加载失败：{error}。{hint}", error=snap.data_error, hint=tr(DATA_HINT)),
+                          "warn")
             else:
                 self._set("data", "-")
             return
         text = f"ARAMKit {self._data_version}"
         if self._data_source:
-            text += f"（来自 {self._data_source}）"
+            text += tr("（来自 {host}）", host=self._data_source)
         if snap.data_error:
-            self._set("data", f"{text}；最近一次加载失败：{snap.data_error}", "warn")
+            self._set("data", tr("{data}；最近一次加载失败：{error}", data=text, error=snap.data_error), "warn")
         else:
             self._set("data", text)
 
     def show_augments(self, aug: AugmentSnapshot | None) -> None:
         if self._phase not in IN_GAME_PHASES or aug is None:
-            self._set("augments", "进入对局后自动识别")
+            self._set("augments", tr("进入对局后自动识别"))
             self._set("chosen", "-")
             return
         if aug.visible:
             # 按选择界面关掉前鼠标停在哪张卡上推测的，可能不准
-            self._set("chosen", "、".join(aug.chosen) + "（按鼠标位置推测）" if aug.chosen else "-")
+            self._set("chosen", tr("{names}（按鼠标位置推测）", names=i18n.sep().join(aug.chosen)) if aug.chosen else "-")
         if aug.champion_name:
             self._set("champion", aug.champion_name)
         if aug.visible:
-            names = "、".join(card.rating.augment.name for card in aug.cards)
-            stage = f"（第 {aug.stage} 次选择）" if aug.stage else ""
+            names = i18n.sep().join(card.rating.augment.name for card in aug.cards)
+            stage = tr("（第 {stage} 次选择）", stage=aug.stage) if aug.stage else ""
             if aug.missing:
-                self._set("augments", f"已认出 {len(aug.cards)} 张{stage}：{names}；还有 {len(aug.missing)} 张没认出", "warn")
+                self._set("augments", tr("已认出 {count} 张{stage}：{names}；还有 {missing} 张没认出", count=len(aug.cards),
+                                         stage=stage, names=names, missing=len(aug.missing)), "warn")
             else:
-                self._set("augments", f"已认出 {len(aug.cards)} 张{stage}：{names}", "ok")
+                self._set("augments", tr("已认出 {count} 张{stage}：{names}", count=len(aug.cards), stage=stage,
+                                         names=names), "ok")
         elif aug.note:
             self._set("augments", aug.note, "warn")
         else:
-            self._set("augments", "等待海克斯选择界面")
+            self._set("augments", tr("等待海克斯选择界面"))
         if aug.capture is not None:
             self._last_capture = aug.capture
         if aug.ocr_lines:
@@ -402,28 +436,29 @@ class MainWindow(QWidget):
     # ---- 诊断信息 -------------------------------------------------------
 
     def diagnostics_text(self) -> str:
-        lines = [f"海克斯大乱斗助手 v{__version__}", f"系统：{platform.platform()}，Python {platform.python_version()}"]
+        lines = [f"{tr('海克斯大乱斗助手')} v{__version__}",
+                 tr("系统：{system}，Python {python}", system=platform.platform(), python=platform.python_version()),
+                 tr("界面语言：{language}", language=i18n.LANGUAGE_NAMES[i18n.language()])]
         for screen in QGuiApplication.screens():
             size = screen.size()
             ratio = screen.devicePixelRatio()
-            lines.append(f"屏幕：{round(size.width() * ratio)}x{round(size.height() * ratio)}，缩放 {ratio * 100:.0f}%")
-        names = {"client": "客户端", "phase": "阶段", "locale": "游戏语言", "champion": "我的英雄",
-                 "augments": "海克斯识别", "chosen": "这局已选", "ocr": "识别到的文字", "data": "数据"}
-        lines += [f"{label}：{self._fields[key].text()}" for key, label in names.items()]
+            lines.append(tr("屏幕：{width}x{height}，缩放 {scale}%", width=round(size.width() * ratio),
+                            height=round(size.height() * ratio), scale=f"{ratio * 100:.0f}"))
+        lines += [tr("{name}：{value}", name=tr(label), value=self._fields[key].text()) for key, label in FIELDS]
         try:
             report = self.data_report()
         except Exception as exc:  # 诊断信息本身不能出错
-            report = f"数据地址：读取失败（{exc}）"
+            report = tr("数据地址：读取失败（{error}）", error=exc)
         if report:
             lines.append(report)
-        lines.append("—— 运行记录 ——")
+        lines.append(tr("—— 运行记录 ——"))
         lines.append(self._log.toPlainText())
         return "\n".join(lines)
 
     def _copy_diagnostics(self) -> None:
         QGuiApplication.clipboard().setText(self.diagnostics_text())
-        self._copy.setText("已复制 ✓")
-        QTimer.singleShot(1500, lambda: self._copy.setText("复制"))
+        self._copy.setText(tr("已复制 ✓"))
+        QTimer.singleShot(1500, lambda: self._copy.setText(tr("复制")))
 
     @staticmethod
     def export_folder() -> Path:
@@ -440,8 +475,8 @@ class MainWindow(QWidget):
         folder = self._export_dir or self.export_folder()
         capture_hint = self._last_capture if has_capture else None
         name = suggested_name(capture_hint)
-        file_filter = "zip 压缩包 (*.zip)" if has_capture else "文本文件 (*.txt)"
-        chosen, _ = QFileDialog.getSaveFileName(self, "保存诊断文件", str(folder / name), file_filter)
+        file_filter = tr("zip 压缩包 (*.zip)") if has_capture else tr("文本文件 (*.txt)")
+        chosen, _ = QFileDialog.getSaveFileName(self, tr("保存诊断文件"), str(folder / name), file_filter)
         return Path(chosen) if chosen else None
 
     def export_diagnostics(self, path: Path | None = None) -> Path | None:
@@ -455,20 +490,21 @@ class MainWindow(QWidget):
         try:
             text = self.diagnostics_text()
             if capture is not None:
-                text += "\n（附件里的“海克斯截图.png”是最近一次拿去识别的画面）"
+                text += "\n" + tr("（附件里的“{file}”是最近一次拿去识别的画面）", file=capture_name())
             path = write_diagnostics(path, text, capture)
         except Exception as exc:
-            logger.warning("导出诊断文件失败：%s", exc)
-            QMessageBox.warning(self, "导出失败", f"诊断文件没能保存：{exc}\n可以换个位置再试，或者先用“复制”把文字版复制出来。")
+            logger.warning(tr("导出诊断文件失败：%s"), exc)
+            QMessageBox.warning(self, tr("导出失败"),
+                                tr("诊断文件没能保存：{error}\n可以换个位置再试，或者先用“复制”把文字版复制出来。", error=exc))
             return None
         self._export_dir = path.parent
-        logger.info("诊断文件已保存：%s", path)
-        self._export.setText("已导出 ✓")
-        QTimer.singleShot(1500, lambda: self._export.setText("导出诊断文件"))
+        logger.info(tr("诊断文件已保存：%s"), path)
+        self._export.setText(tr("已导出 ✓"))
+        QTimer.singleShot(1500, lambda: self._export.setText(tr("导出诊断文件")))
         try:
             self.reveal(path)
         except Exception as exc:
-            logger.warning("打开文件夹失败：%s", exc)
+            logger.warning(tr("打开文件夹失败：%s"), exc)
         return path
 
     # ---- 托盘 -----------------------------------------------------------

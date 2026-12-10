@@ -1,5 +1,6 @@
 ﻿海克斯大乱斗助手 使用说明
 ==========================
+English: see "ARAM Mayhem Helper - Read me" further down in this file.
 
 【打开】
 双击 AramHexHelper.exe。不用安装，也不需要管理员权限。支持 64 位 Windows 10 / 11。
@@ -8,10 +9,15 @@
 不要把 exe 单独拿出来（也不要把它拖到桌面）：它要和旁边的 _internal 文件夹放在一起才能运行。
 
 【以后不用再打开这个文件夹】
-双击这个文件夹里的“创建快捷方式.bat”，桌面和开始菜单里会各多一个“海克斯大乱斗助手”，以后双击它就能打开。
+双击这个文件夹里的“创建快捷方式.bat”，桌面和开始菜单里会各多一个“海克斯大乱斗助手”（英文界面叫“ARAM Mayhem Helper”），以后双击它就能打开。
 也可以在主窗口的“快捷方式”一栏勾选（第一次打开时主窗口顶上也会提示）。
 开始菜单里的可以按 Win 键搜“海克斯”找到。想固定到任务栏：打开助手后右键任务栏上的图标，选“固定到任务栏”。
 换了新版本的文件夹，在新版本里再建一次，快捷方式就会改成打开新版本。
+
+【语言 / Language】
+主窗口右上角可以选“中文”或“English”（托盘菜单“语言 / Language”也行），换了会自动重启助手。
+第一次打开时按 Windows 的显示语言：中文 Windows 用中文，其他用英文。英文界面里英雄、海克斯、装备的名称也是英文的。
+选的语言记在注册表里一个值（HKCU\Software\AramHexHelper 的 Language），只在你换语言时写，卸载时一起删掉。
 
 【游戏设置】
 游戏里把显示模式改成“无边框”（全屏窗口化），海克斯评级才能显示在游戏上面。
@@ -41,7 +47,84 @@ aramkit.cn（中文站）和 aramkit.com（英文站）能打开其中一个就�
 
 【安全】
 只读游戏客户端的本地接口，加上截屏识别海克斯文字；不改游戏文件、不读写游戏内存、不模拟按键。
-程序运行时不往硬盘写文件（只有你点了“创建快捷方式”才会建快捷方式，点了“立即更新”才会下载新版本），也不会自己加开机启动。
+程序运行时不往硬盘写文件（只有你点了“创建快捷方式”才会建快捷方式，点了“立即更新”才会下载新版本，换了语言才会在注册表里记下选的语言），也不会自己加开机启动。
 本工具不是 Riot Games、腾讯或 ARAMKit 的官方产品。
 
 项目主页：https://github.com/HHCreator/aram-hextech-helper
+
+
+------------------------------------------------------------
+
+ARAM Mayhem Helper - Read me
+============================
+
+[Open]
+Double-click AramHexHelper.exe. No installation and no administrator rights needed. Works on 64-bit Windows 10 / 11.
+If Windows says "Windows protected your PC" the first time: click "More info", then "Run anyway".
+Windows shows this for new programs that are not signed or not yet downloaded by many people; it is not a virus.
+If your antivirus blocks it, choose "Allow", or add this folder to its trusted list.
+Don't take the exe out on its own (or drag it to the desktop): it only runs next to the _internal folder.
+
+The file names in this folder are Chinese:
+  创建快捷方式.bat = Create shortcuts
+  卸载.bat = Uninstall
+  使用说明.txt = this read me
+
+[Language]
+Pick "中文" or "English" in the top-right corner of the main window (or in the tray menu "语言 / Language").
+The helper restarts in the new language.
+The first time, it follows the Windows display language: Chinese on Chinese Windows, English otherwise.
+In English, champion, augment and item names are English too.
+Your choice is kept in one registry value (HKCU\Software\AramHexHelper, Language). It is written only when you
+switch languages and removed when you uninstall.
+
+[Skip this folder next time]
+Double-click "创建快捷方式.bat" (Create shortcuts) in this folder: you get an "ARAM Mayhem Helper" shortcut on the
+desktop and in the Start menu. You can also tick the boxes in the "Shortcuts" row of the main window (the main
+window also suggests it the first time).
+In the Start menu, press the Win key and type "ARAM". To pin it to the taskbar: open the helper, right-click its
+taskbar icon and choose "Pin to taskbar".
+After moving to a new version folder, create the shortcuts again from the new version so they open the new one.
+
+[Game settings]
+Set the in-game window mode to "Borderless" so the augment ratings can show on top of the game.
+Needs internet: the data is read from ARAMKit each time the helper starts and kept in memory only.
+It works as long as either aramkit.com (English site) or aramkit.cn (Chinese site) can be reached; the helper tries both.
+If neither can be reached, the "Data" row of the main window says why, and the helper retries every 30 seconds,
+no restart needed.
+
+[How to use]
+- The main window shows the connection status. Minimizing or closing it sends it to the tray (bottom right) and the
+  helper keeps running. Click the tray icon to open it again; right-click it to quit.
+- In champ select, a small window with champion tiers pops up; in game it shows the build and skill order.
+- On the augment pick screen, each card shows the rating and win rate of that augment for your champion.
+- If a small window is in the way, click - to shrink it to a small button, or x to hide it for this game.
+  Tray menu "Show small window" brings it back.
+
+[Updates]
+Click "Check for updates" next to the main window title (or right-click the tray icon, "Check for updates...").
+When there is a new version, click "Update now": the helper downloads it, checks its checksum and test-runs it.
+Only if all of that is fine does it close itself and swap in the new files; the new version opens a few seconds later.
+No administrator rights needed and the shortcuts keep working; if something goes wrong, the old version is restored.
+GitHub is only contacted when you click.
+If the download does not work, click "Open download page", download the zip in your browser and unzip it into a
+new folder.
+
+[If something goes wrong]
+Click "Export diagnostics" in the main window and send the file to whoever gave you this program.
+
+[Uninstall]
+Double-click "卸载.bat" (Uninstall) in this folder (or right-click the tray icon, "Uninstall...").
+It closes the helper, deletes the program files in this folder and the desktop / Start menu shortcuts, and cleans
+up the tray icon, notification and other records Windows keeps (for this program only).
+No game files are touched, and diagnostic files you exported are kept. You can delete the downloaded zip yourself.
+
+[Safety]
+The helper only reads the game client's local interfaces, plus screenshots to read the augment names. It does not
+change game files, read or write game memory, or simulate key presses.
+While running it writes no files to disk (shortcuts only when you click "Create shortcuts", a new version only when
+you click "Update now", and the language value above only when you switch languages), and it never adds itself to
+startup.
+This tool is not an official product of Riot Games, Tencent or ARAMKit.
+
+Project page: https://github.com/HHCreator/aram-hextech-helper

@@ -27,12 +27,12 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 这个程序不会把任何信息发送到其他联网的系统，下面列出的除外：
 
-- **ARAMKit 公开数据**：启动后从 `data.aramkit.cn` 或 `data.aramkit.com` 下载公开的大乱斗统计数据（普通 HTTPS GET，只读 JSON 文件）。不上传你的游戏账号、召唤师名、截图或任何个人信息；和打开网页一样，对方服务器能看到你的 IP 地址等普通网络请求信息。这两个地址由 ARAMKit 运营，见 [ARAMKit 隐私政策](https://aramkit.cn/zh-CN/privacy)。没有这些数据程序无法工作，不想联网时不要打开程序即可。
+- **ARAMKit 公开数据**：启动后从 `data.aramkit.cn` 或 `data.aramkit.com` 下载公开的大乱斗统计数据（普通 HTTPS GET，只读 JSON 文件；英雄、海克斯、装备名称按界面语言下载中文或英文的）。不上传你的游戏账号、召唤师名、截图或任何个人信息；和打开网页一样，对方服务器能看到你的 IP 地址等普通网络请求信息。这两个地址由 ARAMKit 运营，见 [ARAMKit 隐私政策](https://aramkit.cn/zh-CN/privacy)。没有这些数据程序无法工作，不想联网时不要打开程序即可。
 - **检查更新**：只有你点了“检查更新”，程序才会问 GitHub（`api.github.com`、`github.com`）这个项目最新发布的版本；你再点“立即更新”才会从 GitHub 下载新版本。只发普通 HTTPS GET，不上传任何信息；程序从不自动检查。GitHub 能看到普通网络请求信息（比如 IP 地址），见 [GitHub 隐私声明](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)。
 - **本机接口**：英雄联盟客户端（LCU）和游戏的 Live Client Data API 都只在本机 `127.0.0.1` 上访问，不出你的电脑。
 - **诊断文件**：只有你点“导出诊断文件”并选好保存位置时才会生成，保存在你选的地方，程序不会上传它。
 
-程序没有统计、广告或遥测，不写日志文件，不保存设置，不加开机启动。只有你点了“创建快捷方式”才会在桌面和开始菜单建快捷方式；程序带卸载（`卸载.bat`），见 [README](../README.md#卸载)。更多细节见 [SAFETY.md](SAFETY.md)。
+程序没有统计、广告或遥测，不写日志文件，不加开机启动；设置只保存一项：你在程序里换了界面语言（中文 / English）时，在当前用户的注册表里记下选的语言（`HKCU\Software\AramHexHelper`，卸载时删掉）。只有你点了“创建快捷方式”才会在桌面和开始菜单建快捷方式；程序带卸载（`卸载.bat`），见 [README](../README.md#卸载)。更多细节见 [SAFETY.md](SAFETY.md)。
 
 ## 怎么确认 exe 签过名
 
@@ -65,12 +65,12 @@ All changes, including those prepared with AI coding assistants, are merged thro
 
 **Privacy policy.** This program will not transfer any information to other networked systems except as follows:
 
-- It downloads public ARAM statistics from `data.aramkit.cn` or `data.aramkit.com` (plain HTTPS GET requests for public JSON files). No account names, summoner names, screenshots or other personal data are sent. Like any web request, these servers see the client's IP address. They are operated by ARAMKit, see the [ARAMKit privacy policy](https://aramkit.cn/zh-CN/privacy). The program cannot work without this data.
-- Only when the user clicks “检查更新” (check for updates) does it ask GitHub (`api.github.com`, `github.com`) for this project's latest release, and only when the user then clicks “立即更新” (update now) does it download the new version from GitHub Releases. These are plain HTTPS GET requests that send no personal data; the program never checks for updates on its own. GitHub sees ordinary request data such as the IP address, see the [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+- It downloads public ARAM statistics from `data.aramkit.cn` or `data.aramkit.com` (plain HTTPS GET requests for public JSON files; champion, augment and item names are downloaded in the interface language, Chinese or English). No account names, summoner names, screenshots or other personal data are sent. Like any web request, these servers see the client's IP address. They are operated by ARAMKit, see the [ARAMKit privacy policy](https://aramkit.cn/zh-CN/privacy). The program cannot work without this data.
+- Only when the user clicks “Check for updates” (“检查更新” in the Chinese interface) does it ask GitHub (`api.github.com`, `github.com`) for this project's latest release, and only when the user then clicks “Update now” (“立即更新”) does it download the new version from GitHub Releases. These are plain HTTPS GET requests that send no personal data; the program never checks for updates on its own. GitHub sees ordinary request data such as the IP address, see the [GitHub privacy statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 - The League client (LCU) API and the game's Live Client Data API are only accessed on `127.0.0.1` and never leave the computer.
-- A diagnostics file is created only when the user clicks “导出诊断文件” (export diagnostics) and picks where to save it; it is never uploaded by the program.
+- A diagnostics file is created only when the user clicks “Export diagnostics” (“导出诊断文件”) and picks where to save it; it is never uploaded by the program.
 
-There is no telemetry, analytics or advertising. The program writes no log or settings files and never adds itself to startup. Desktop and Start-menu shortcuts are created only on user request, and an uninstaller (`卸载.bat`) is included. See [SAFETY.md](SAFETY.md) for details.
+There is no telemetry, analytics or advertising. The program writes no log or settings files and never adds itself to startup. The only setting it keeps is the interface language (Chinese / English): when the user switches languages, it is stored as one value under `HKCU\Software\AramHexHelper` in the current user's registry, which the uninstaller removes. Desktop and Start-menu shortcuts are created only on user request, and an uninstaller (`卸载.bat`) is included. See [SAFETY.md](SAFETY.md) for details.
 
 **Verifying a download.** Right-click `AramHexHelper.exe` → Properties → Digital Signatures (signer: SignPath Foundation), or run `Get-AuthenticodeSignature .\AramHexHelper.exe` in PowerShell and check that `Status` is `Valid`.
 

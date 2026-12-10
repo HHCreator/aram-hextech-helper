@@ -31,6 +31,8 @@ from typing import Any, Iterable, Iterator
 
 import httpx
 
+from aram_helper.i18n import tr
+
 logger = logging.getLogger(__name__)
 
 CLIENT_PROCESS_NAMES = ("leagueclientux.exe", "leagueclient.exe")
@@ -313,11 +315,11 @@ class LcuClient:
         try:
             response = self._http.get(path)
         except httpx.HTTPError as exc:
-            raise LcuError(f"连接客户端失败：{exc}") from exc
+            raise LcuError(tr("连接客户端失败：{error}", error=exc)) from exc
         if response.status_code == 404:
             return None
         if response.status_code != 200:
-            raise LcuError(f"客户端返回 HTTP {response.status_code}：{path}")
+            raise LcuError(tr("客户端返回 HTTP {status}：{path}", status=response.status_code, path=path))
         try:
             return response.json()
         except ValueError:

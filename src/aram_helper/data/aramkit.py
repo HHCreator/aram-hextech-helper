@@ -50,6 +50,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from aram_helper import __version__
+from aram_helper.i18n import tr
 
 from aram_helper.data.models import (
     MIN_AUGMENT_SAMPLE,
@@ -146,14 +147,14 @@ def _reason(exc: httpx.HTTPError) -> str:
     if len(detail) > 120:
         detail = detail[:120] + "…"
     if isinstance(exc, httpx.ConnectTimeout):
-        text = "连接超时"
+        text = tr("连接超时")
     elif isinstance(exc, httpx.TimeoutException):
-        text = "等待数据超时"
+        text = tr("等待数据超时")
     elif isinstance(exc, httpx.ConnectError):
-        text = "连不上"
+        text = tr("连不上")
     else:
-        text = "网络出错"
-    return f"{text}（{detail}）" if detail else text
+        text = tr("网络出错")
+    return tr("{reason}（{detail}）", reason=text, detail=detail) if detail else text
 
 
 def name_locale_for(riot_locale: str | None) -> str | None:
@@ -222,13 +223,13 @@ class AramKitClient:
             except httpx.HTTPError as exc:
                 raise _OriginFailed(_reason(exc)) from exc
             if response.status_code == 404:
-                raise _OriginFailed("HTTP 404（没有这个文件）", missing=True)
+                raise _OriginFailed(tr("HTTP 404（没有这个文件）"), missing=True)
             if response.status_code != 200:
                 raise _OriginFailed(f"HTTP {response.status_code}")
             try:
                 data = response.json()
             except ValueError as exc:
-                raise _OriginFailed("返回的不是数据（可能被网络拦截了）") from exc
+                raise _OriginFailed(tr("返回的不是数据（可能被网络拦截了）")) from exc
         except _OriginFailed as exc:
             if not exc.missing:
                 self._mark_failed(origin, exc.reason)
@@ -245,7 +246,7 @@ class AramKitClient:
             state.latency_ms = latency_ms
             state.down_until = float("-inf")
         if recovered:
-            logger.info("数据地址 %s 恢复正常", state.host)
+            logger.info(tr("数据地址 %s 恢复正常"), state.host)
 
     def _mark_failed(self, origin: str, reason: str) -> None:
         with self._state_lock:
@@ -256,7 +257,7 @@ class AramKitClient:
             state.last_error_at = self._clock()
             state.down_until = self._clock() + ORIGIN_RETRY_S
         if not repeated:  # 同一个错误一直重复时只记一次
-            logger.warning("数据地址 %s 出错：%s", state.host, reason)
+            logger.warning(tr("数据地址 %s 出错：%s"), state.host, reason)
 
     def _use(self, origin: str) -> None:
         with self._state_lock:
@@ -266,11 +267,11 @@ class AramKitClient:
             self._last_error = ""
             state = self._states[origin]
         if changed:
-            ms = f"（{state.latency_ms} ms）" if state.latency_ms is not None else ""
+            ms = tr("（{ms} ms）", ms=state.latency_ms) if state.latency_ms is not None else ""
             if previous is None:
-                logger.info("ARAMKit 数据地址：%s%s", state.host, ms)
+                logger.info(tr("ARAMKit 数据地址：%s%s"), state.host, ms)
             else:
-                logger.info("ARAMKit 数据地址改用 %s%s", state.host, ms)
+                logger.info(tr("ARAMKit 数据地址改用 %s%s"), state.host, ms)
 
     def _candidates(self) -> list[str]:
         """这次按什么顺序试哪些地址：选中的在前，正在歇着的不试。"""
@@ -285,19 +286,23 @@ class AramKitClient:
     def _all_failed(self, path: str, failures: dict[str, _OriginFailed]) -> AramKitError:
         if failures and all(f.missing for f in failures.values()):
             # 地址都好好的，只是没有这个文件（比如某个英雄没有数据）：不算网络问题
-            return AramKitMissing(f"ARAMKit 没有这份数据（HTTP 404）：{path}")
+            return AramKitMissing(tr("ARAMKit 没有这份数据（HTTP 404）：{path}", path=path))
         with self._state_lock:
             self._preferred = None   # 下次重新一起试，谁先好用谁
 
             def reason(origin: str) -> str:
                 failure = failures.get(origin)
-                return failure.reason if failure else (self._states[origin].last_error or "出错")
+                return failure.reason if failure else (self._states[origin].last_error or tr("出错"))
 
-            detail = "；".join(f"{self._states[o].host}：{reason(o)}" for o in self._origins)
-            both = "都" if len(self._origins) > 1 else ""
-            self._last_error = f"数据地址{both}连不上（{detail}）"
+            detail = tr("；").join(tr("{host}：{reason}", host=self._states[o].host, reason=reason(o))
+                                   for o in self._origins)
+            if len(self._origins) > 1:
+                self._last_error = tr("数据地址都连不上（{detail}）", detail=detail)
+            else:
+                self._last_error = tr("数据地址连不上（{detail}）", detail=detail)
         # 不写“还剩几秒”：同一个错误的文字保持不变，界面和运行记录才不会每秒刷一遍
-        return AramKitError(f"{self._last_error}，每 {ORIGIN_RETRY_S:.0f} 秒自动重试")
+        return AramKitError(tr("{error}，每 {seconds} 秒自动重试", error=self._last_error,
+                               seconds=f"{ORIGIN_RETRY_S:.0f}"))
 
     def _race(self, origins: list[str], path: str) -> Any:
         """几个地址同时请求，用最先成功的那个。慢的那个在后台跑完，只记录成败。"""
@@ -313,7 +318,7 @@ class AramKitClient:
                 failures[origin] = exc
                 continue
             except Exception as exc:  # 程序退出时连接被关掉之类
-                failures[origin] = _OriginFailed(f"出错（{exc}）")
+                failures[origin] = _OriginFailed(tr("出错（{error}）", error=exc))
                 continue
             self._use(origin)
             return data
@@ -340,7 +345,7 @@ class AramKitClient:
     def _cached(self, path: str) -> Any:
         data = self._memory[path]
         if data is _MISSING:
-            raise AramKitMissing(f"ARAMKit 没有这份数据（HTTP 404）：{path}")
+            raise AramKitMissing(tr("ARAMKit 没有这份数据（HTTP 404）：{path}", path=path))
         return data
 
     def _touch(self, path: str) -> None:
@@ -371,7 +376,7 @@ class AramKitClient:
         self._derived = {k: v for k, v in self._derived.items()
                          if not any(part.startswith(prefixes) for part in k[1:])}
         if stale:
-            logger.info("ARAMKit 数据更新到 %s，旧版本的 %d 个文件已从内存里清掉", new.version, len(stale))
+            logger.info(tr("ARAMKit 数据更新到 %s，旧版本的 %d 个文件已从内存里清掉"), new.version, len(stale))
 
     def _derive(self, key: tuple[str, ...], build: Callable[[], T]) -> T:
         """key 是（用途, 用到的文件路径…）。这些文件的内容不会变，整理出来的结果也不会变，只整理一次。"""
@@ -447,21 +452,21 @@ class AramKitClient:
         def at(t: float | None) -> str:
             return time.strftime("%H:%M:%S", time.localtime(t)) if t is not None else "-"
 
-        lines = ["数据地址："]
+        lines = [tr("数据地址：")]
         with self._state_lock:
             for origin in self._origins:
                 s = self._states[origin]
-                parts = [f"成功 {s.ok} 次，失败 {s.failed} 次"]
+                parts = [tr("成功 {ok} 次，失败 {failed} 次", ok=s.ok, failed=s.failed)]
                 if s.last_ok_at is not None:
-                    parts.append(f"最近成功 {at(s.last_ok_at)}（{s.latency_ms} ms）")
+                    parts.append(tr("最近成功 {time}（{ms} ms）", time=at(s.last_ok_at), ms=s.latency_ms))
                 if s.last_error:
-                    parts.append(f"最近失败 {at(s.last_error_at)}：{s.last_error}")
+                    parts.append(tr("最近失败 {time}：{error}", time=at(s.last_error_at), error=s.last_error))
                 if s.ok == 0 and s.failed == 0:
-                    parts = ["还没用过"]
-                mark = "  ← 正在用" if origin == self._preferred else ""
-                lines.append(f"  {s.host}：{'；'.join(parts)}{mark}")
+                    parts = [tr("还没用过")]
+                mark = tr("  ← 正在用") if origin == self._preferred else ""
+                lines.append("  " + tr("{host}：{reason}", host=s.host, reason=tr("；").join(parts)) + mark)
             if self._last_error:
-                lines.append(f"  最近一次加载失败：{self._last_error}")
+                lines.append("  " + tr("最近一次加载失败：{error}", error=self._last_error))
         return "\n".join(lines)
 
     # ---- 版本 -----------------------------------------------------------
@@ -477,7 +482,7 @@ class AramKitClient:
                 # 已经在用的数据还在内存里，检查新版本失败就继续用它
                 if self._version is None:
                     raise
-                logger.warning("检查 ARAMKit 新版本失败，继续使用 %s", self._version.version)
+                logger.warning(tr("检查 ARAMKit 新版本失败，继续使用 %s"), self._version.version)
                 self._version_checked_at = now
                 return self._version
             old, self._version = self._version, _parse_version(payload)
@@ -509,6 +514,7 @@ class AramKitClient:
                     slug=row.get("slug", ""),
                     riot_id=row.get("riotId", ""),
                     icon=_asset(row.get("icon"), self.data_origin),
+                    locale=self._locale,
                 )
                 for key, row in raw.items()
             }
@@ -585,7 +591,7 @@ class AramKitClient:
     def augment_names(self, locale: str) -> dict[int, str]:
         """某种语言的海克斯名称（id -> 名称），用来匹配非中文游戏里的卡片标题。共用的字典，不要改动。"""
         if locale != self._locale and locale not in NAME_LOCALES:
-            raise AramKitError(f"ARAMKit 没有 {locale} 的名称数据")
+            raise AramKitError(tr("ARAMKit 没有 {locale} 的名称数据", locale=locale))
         return self._names("augments", locale)
 
     # ---- 统计 -----------------------------------------------------------
@@ -885,10 +891,10 @@ def _ranked(rows: Any) -> list[dict[str, Any]]:
 def _parse_version(payload: Any) -> DataVersion:
     versions = payload.get("versions") if isinstance(payload, dict) else None
     if not versions:
-        raise AramKitError("versions.json 格式不对")
+        raise AramKitError(tr("versions.json 格式不对"))
     latest = next((v for v in versions if v.get("version") == payload.get("latest")), versions[0])
     if not latest.get("dataPath") or not latest.get("resourcePath"):
-        raise AramKitError("versions.json 缺少数据路径")
+        raise AramKitError(tr("versions.json 缺少数据路径"))
     return DataVersion(
         version=str(latest["version"]),
         data_path=latest["dataPath"],

@@ -34,7 +34,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from aram_helper import __version__, uninstall, update
+from aram_helper import __version__, i18n, uninstall, update
+from aram_helper.i18n import N_, tr
 from aram_helper.ui.icon import app_icon
 
 logger = logging.getLogger(__name__)
@@ -44,8 +45,8 @@ PROGRESS_EVERY_S = 0.1
 # “准备好了”显示多久再退出，让用户看到发生了什么
 READY_DELAY_MS = 1500
 STAGE_TEXT = {
-    "check": "正在获取校验值…",
-    "selftest": "正在检查新版本能不能正常打开（十几秒）…",
+    "check": N_("正在获取校验值…"),
+    "selftest": N_("正在检查新版本能不能正常打开（十几秒）…"),
 }
 
 
@@ -71,17 +72,18 @@ class UpdateDialog(QDialog):
         self.release = release
         self.working = False
         self._speed_from: tuple[float, int] | None = None
-        self.setWindowTitle("检查更新")
+        self.setWindowTitle(tr("检查更新"))
         self.setWindowIcon(app_icon())
         self.setMinimumWidth(480)
 
         layout = QVBoxLayout(self)
-        date = f"（{release.published} 发布）" if release.published else ""
+        date = tr("（{date} 发布）", date=release.published) if release.published else ""
         if newer:
-            head = f"发现新版本 <b>v{release.version}</b>{date}，你现在用的是 v{__version__}。"
+            head = tr("发现新版本 <b>v{version}</b>{date}，你现在用的是 v{current}。", version=release.version, date=date,
+                      current=__version__)
         else:
-            head = (f"已经是最新版本 v{release.version}{date}。<br>"
-                    "按住了 Shift：可以重新下载安装这个版本（程序文件坏了时修复用）。")
+            head = tr("已经是最新版本 v{version}{date}。<br>按住了 Shift：可以重新下载安装这个版本（程序文件坏了时修复用）。",
+                      version=release.version, date=date)
         self.head = QLabel(head)
         self.head.setWordWrap(True)
         layout.addWidget(self.head)
@@ -91,7 +93,7 @@ class UpdateDialog(QDialog):
         if release.notes.strip():
             self.notes.setMarkdown(notes_markdown(release.notes))
         else:
-            self.notes.setPlainText("这里看不到发布说明，点“打开下载页”查看。")
+            self.notes.setPlainText(tr("这里看不到发布说明，点“打开下载页”查看。"))
         self.notes.setMinimumHeight(220)
         layout.addWidget(self.notes, 1)
 
@@ -106,15 +108,15 @@ class UpdateDialog(QDialog):
         layout.addWidget(self.bar)
 
         buttons = QHBoxLayout()
-        self.install_button = QPushButton("立即更新" if newer else "重新安装")
+        self.install_button = QPushButton(tr("立即更新") if newer else tr("重新安装"))
         self.install_button.setDefault(True)
-        self.install_button.setToolTip("下载新版本，核对校验值、试运行通过后替换程序文件，几秒后自动重新打开；"
-                                       "不需要管理员权限，快捷方式不用重建")
+        self.install_button.setToolTip(tr("下载新版本，核对校验值、试运行通过后替换程序文件，几秒后自动重新打开；"
+                                          "不需要管理员权限，快捷方式不用重建"))
         self.install_button.setVisible(can_install)
         self.install_button.clicked.connect(self._install_clicked)
-        self.page_button = QPushButton("打开下载页")
+        self.page_button = QPushButton(tr("打开下载页"))
         self.page_button.clicked.connect(self.page_requested.emit)
-        self.close_button = QPushButton("以后再说" if newer else "关闭")
+        self.close_button = QPushButton(tr("以后再说") if newer else tr("关闭"))
         self.close_button.clicked.connect(self._close_clicked)
         buttons.addStretch(1)
         buttons.addWidget(self.install_button)
@@ -132,7 +134,7 @@ class UpdateDialog(QDialog):
     def _close_clicked(self) -> None:
         if self.working:
             self.close_button.setEnabled(False)
-            self._set_status("正在取消…")
+            self._set_status(tr("正在取消…"))
             self.cancel_requested.emit()
         else:
             self.reject()
@@ -161,11 +163,11 @@ class UpdateDialog(QDialog):
         self.working = True
         self._speed_from = None
         self.install_button.setEnabled(False)
-        self.close_button.setText("取消")
+        self.close_button.setText(tr("取消"))
         self.close_button.setEnabled(True)
         self.bar.setRange(0, 0)
         self.bar.show()
-        self._set_status("正在准备…")
+        self._set_status(tr("正在准备…"))
 
     def show_progress(self, stage: str, done: int, total: int | None) -> None:
         if stage == "download":
@@ -174,20 +176,20 @@ class UpdateDialog(QDialog):
                 self._speed_from = (now, done)
             started, first = self._speed_from
             speed = (done - first) / (now - started) if now - started >= 1 else 0
-            text = f"正在下载 {_mb(done)}"
+            text = tr("正在下载 {done}", done=_mb(done))
             text += f" / {_mb(total)} MB" if total else " MB"
             if speed:
-                text += f"（{_mb(speed)} MB/秒）"
+                text += tr("（{speed} MB/秒）", speed=_mb(speed))
             self._set_status(text + "…")
             if total:
                 self.bar.setRange(0, 1000)
                 self.bar.setValue(int(done * 1000 / total))
         elif stage == "extract":
-            self._set_status("正在解压…")
+            self._set_status(tr("正在解压…"))
             self.bar.setRange(0, total or 0)
             self.bar.setValue(done)
         else:
-            self._set_status(STAGE_TEXT.get(stage, "正在准备…"))
+            self._set_status(tr(STAGE_TEXT.get(stage, N_("正在准备…"))))
             self.bar.setRange(0, 0)
 
     def show_ready(self, notes: list[str]) -> None:
@@ -195,20 +197,21 @@ class UpdateDialog(QDialog):
         self.bar.setRange(0, 1)
         self.bar.setValue(1)
         self.close_button.setEnabled(False)
-        checked = "、".join(notes)
-        self._set_status(f"✓ 准备好了（{checked}）。助手马上关闭，几秒后自动打开 v{self.release.version}。", "ok")
+        checked = i18n.sep().join(notes)
+        self._set_status(tr("✓ 准备好了（{checked}）。助手马上关闭，几秒后自动打开 v{version}。", checked=checked,
+                            version=self.release.version), "ok")
 
     def show_error(self, text: str, *, cancelled: bool = False) -> None:
         self.working = False
         self.bar.hide()
         self.install_button.setEnabled(True)
-        self.install_button.setText("重试")
-        self.close_button.setText("关闭")
+        self.install_button.setText(tr("重试"))
+        self.close_button.setText(tr("关闭"))
         self.close_button.setEnabled(True)
         if cancelled:
-            self._set_status("已取消，下载的文件已经删掉。")
+            self._set_status(tr("已取消，下载的文件已经删掉。"))
         else:
-            self._set_status(f"更新没成功：{text}\n原来的程序没有动，可以照常使用。", "error")
+            self._set_status(tr("更新没成功：{error}\n原来的程序没有动，可以照常使用。", error=text), "error")
 
 
 class _Bridge(QObject):
@@ -267,8 +270,8 @@ class UpdateController(QObject):
         if self._checking:
             return
         self._checking = True
-        self.button_changed.emit("正在检查…", "正在问 GitHub 最新版本", False, False)
-        logger.info("检查更新…")
+        self.button_changed.emit(tr("正在检查…"), tr("正在问 GitHub 最新版本"), False, False)
+        logger.info(tr("检查更新…"))
 
         def work() -> None:
             try:
@@ -276,7 +279,7 @@ class UpdateController(QObject):
             except update.UpdateError as exc:
                 release, error = None, str(exc)
             except Exception as exc:   # 后台线程里的任何意外都要告诉界面
-                release, error = None, f"出错了：{exc}"
+                release, error = None, tr("出错了：{error}", error=exc)
             self._bridge.checked.emit(release, error, force)
 
         self.run_in_background(work)
@@ -284,29 +287,30 @@ class UpdateController(QObject):
     def _reset_button(self) -> None:
         latest = self.latest
         if latest is not None and latest.newer_than(__version__):
-            self.button_changed.emit(f"有新版本 v{latest.version}", "点一下查看新版本，可以直接更新", True, True)
+            self.button_changed.emit(tr("有新版本 v{version}", version=latest.version), tr("点一下查看新版本，可以直接更新"),
+                                     True, True)
         else:
-            self.button_changed.emit("检查更新", "看看 GitHub 上有没有新版本（只在点的时候联网）", False, True)
+            self.button_changed.emit(tr("检查更新"), tr("看看 GitHub 上有没有新版本（只在点的时候联网）"), False, True)
 
     @Slot(object, object, bool)
     def _on_checked(self, release: update.Release | None, error: str | None, force: bool) -> None:
         self._checking = False
         if release is None:
             self._reset_button()
-            logger.warning("检查更新失败：%s", error)
-            text = f"检查更新失败：{error}\n\n可以过一会儿再试，或者打开下载页看看。"
-            if self.message("检查更新", text, True):
+            logger.warning(tr("检查更新失败：%s"), error)
+            text = tr("检查更新失败：{error}\n\n可以过一会儿再试，或者打开下载页看看。", error=error)
+            if self.message(tr("检查更新"), text, True):
                 self.open_url(update.PAGE_LATEST)
             return
         self.latest = release
         self._reset_button()
         newer = release.newer_than(__version__)
         if newer:
-            logger.info("发现新版本 v%s（现在是 v%s）", release.version, __version__)
+            logger.info(tr("发现新版本 v%s（现在是 v%s）"), release.version, __version__)
         else:
-            logger.info("已经是最新版本（GitHub 上最新是 v%s，现在是 v%s）", release.version, __version__)
+            logger.info(tr("已经是最新版本（GitHub 上最新是 v%s，现在是 v%s）"), release.version, __version__)
             if not force:
-                self.message("检查更新", f"已经是最新版本 v{__version__}。", False)
+                self.message(tr("检查更新"), tr("已经是最新版本 v{version}。", version=__version__), False)
                 return
         self.show_offer(release, newer)
 
@@ -314,11 +318,11 @@ class UpdateController(QObject):
         folder = self.app_folder()
         why_not = ""
         if folder is None:
-            why_not = "现在是从源码运行的，不能自动更新：用 git pull 更新源码，或者到下载页下载打包好的程序。"
+            why_not = tr("现在是从源码运行的，不能自动更新：用 git pull 更新源码，或者到下载页下载打包好的程序。")
         elif self.platform != "win32":
-            why_not = "只有 Windows 版能自动更新。"
+            why_not = tr("只有 Windows 版能自动更新。")
         elif release.asset is None:
-            why_not = "这个版本没有 Windows 压缩包，请到下载页看看。"
+            why_not = tr("这个版本没有 Windows 压缩包，请到下载页看看。")
         can_install = not why_not
         dialog = UpdateDialog(release, newer=newer, can_install=can_install, why_not=why_not, parent=self._parent)
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -352,7 +356,7 @@ class UpdateController(QObject):
         self.installing = True
         if self.dialog is not None and not self.dialog.working:
             self.dialog.start_working()
-        logger.info("开始更新到 v%s", release.version)
+        logger.info(tr("开始更新到 v%s"), release.version)
         last = [float("-inf")]
 
         def progress(stage: str, done: int, total: int | None) -> None:
@@ -368,11 +372,11 @@ class UpdateController(QObject):
                 prepared = self.prepare(release, folder, progress, self._cancel.is_set)
                 self._bridge.prepared.emit(prepared, None, False)
             except update.Cancelled:
-                self._bridge.prepared.emit(None, "已取消", True)
+                self._bridge.prepared.emit(None, tr("已取消"), True)
             except update.UpdateError as exc:
                 self._bridge.prepared.emit(None, str(exc), False)
             except Exception as exc:
-                self._bridge.prepared.emit(None, f"出错了：{exc}", False)
+                self._bridge.prepared.emit(None, tr("出错了：{error}", error=exc), False)
 
         self.run_in_background(work)
 
@@ -386,14 +390,14 @@ class UpdateController(QObject):
         self.installing = prepared is not None   # 准备好了：马上交给更新脚本，_update 不能删
         if prepared is None:
             if cancelled:
-                logger.info("取消了更新")
+                logger.info(tr("取消了更新"))
             else:
-                logger.warning("更新没成功：%s", error)
+                logger.warning(tr("更新没成功：%s"), error)
             if self.dialog is not None:
                 self.dialog.show_error(error or "", cancelled=cancelled)
             return
-        logger.info("新版本 v%s 已经准备好（%s），助手退出，由更新脚本换文件", prepared.release.version,
-                    "、".join(prepared.notes))
+        logger.info(tr("新版本 v%s 已经准备好（%s），助手退出，由更新脚本换文件"), prepared.release.version,
+                    i18n.sep().join(prepared.notes))
         if self.dialog is not None:
             self.dialog.show_ready(prepared.notes)
         QTimer.singleShot(self.ready_delay_ms, lambda: self._hand_over(prepared))
@@ -402,11 +406,11 @@ class UpdateController(QObject):
         try:
             self.launch(prepared.app_dir, prepared.release.version)
         except Exception as exc:
-            logger.warning("启动更新脚本失败：%s", exc)
+            logger.warning(tr("启动更新脚本失败：%s"), exc)
             self.installing = False
             update.clean(prepared.app_dir)
             if self.dialog is not None:
-                self.dialog.show_error(f"没能启动更新：{exc}")
+                self.dialog.show_error(tr("没能启动更新：{error}", error=exc))
             return
         self.quit_requested.emit()
 
@@ -416,6 +420,6 @@ class UpdateController(QObject):
         """显示一句话；offer_page 时多一个“打开下载页”按钮，点了它返回 True。"""
         box = QMessageBox(QMessageBox.Icon.Warning if offer_page else QMessageBox.Icon.Information,
                           title, text, QMessageBox.StandardButton.Close, self._parent)
-        page = box.addButton("打开下载页", QMessageBox.ButtonRole.ActionRole) if offer_page else None
+        page = box.addButton(tr("打开下载页"), QMessageBox.ButtonRole.ActionRole) if offer_page else None
         box.exec()
         return page is not None and box.clickedButton() is page

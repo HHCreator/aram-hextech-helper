@@ -1,5 +1,7 @@
 # 海克斯大乱斗助手
 
+[English](#english) · 中文
+
 给《英雄联盟》海克斯大乱斗（ARAM: Mayhem）用的 Windows 小工具：
 
 - **选人阶段**：显示可选英雄在海克斯大乱斗里的强度 tier 和大乱斗平衡调整；你自己的英雄还会显示技能改动、推荐的召唤师技能和技能加点；
@@ -46,6 +48,7 @@
   - 数字是**联动值**：两样一起时的胜率，比各自单独时多出来多少。ARAMKit 网站上的“胜率提升”里混着海克斯本身的强弱（本身强的海克斯和什么装备都“提升”），这里减掉了，只看配不配。一起出现不到 1000 局的不算；英雄自己的海克斯组合数据够多时用英雄的。
   - 身上的装备从游戏的只读接口取。游戏不告诉别人你选了哪张海克斯，所以程序按**选择界面关掉前鼠标停在哪张卡上**来推测（主窗口“这局已选”一行能看到推测结果）；程序在对局中途才打开时，前面几次选了什么不知道。
 - 游戏语言支持 **简体中文、繁体中文、英文**（程序会自动读取客户端的语言）。
+- **界面语言**：主窗口右上角可以选“中文”或“English”（托盘菜单“语言 / Language”也行），换了会自动重启助手。第一次打开时按 Windows 的显示语言：中文 Windows 用中文，其他用英文。英文界面里英雄、海克斯、装备的名称和大乱斗调整说明都用 ARAMKit 英文站的英文；快捷方式叫“ARAM Mayhem Helper”。程序文件夹里的 `卸载.bat`、`创建快捷方式.bat`、`使用说明.txt` 还是中文名字（使用说明里有英文）。选的语言记在注册表 `HKCU\Software\AramHexHelper` 的 `Language`，只在你换语言时写，卸载时删掉。
 - **不和游戏抢性能**：程序以“低于正常”优先级和 Windows 效率模式运行（任务管理器里有绿叶图标）。对局中只有可能出现海克斯选择界面时（开局、刚升到 7/11/15 级还没选）才每秒识别一次画面，其余时间每 5 秒看一次；海克斯选择界面打开后，每 0.25 秒只对比一下卡片标题，刷新了才重新识别，所以刷新后一般不到一秒就会显示新卡的数据。主窗口里关掉“海克斯评级”就完全不截图、不识别，关掉“联动”就不下载联动数据。
 - **长时间开着也不越占越多**：离开对局就放掉文字识别模型（下一局载入时再加载），下载的数据每类只留最近用过的几份，ARAMKit 出新数据后旧的从内存里清掉；运行记录只留最近 500 行，不写日志文件、不留临时文件。
 
@@ -59,7 +62,7 @@
 
 识别不出来时，主窗口的“海克斯识别”和“识别到的文字”两行会说明原因（比如游戏不在前台、截到黑屏、语言不支持）。点“导出诊断文件”会弹出“另存为”窗口让你选保存位置（默认桌面），保存后自动打开所在文件夹，直接把它发给开发者就行：有海克斯截图时是 zip（诊断信息.txt + 最近一次识别的截图），没有截图就是一个 txt。这个文件只在你点按钮并选好位置后才会生成。旁边的“复制”按钮只复制文字版。
 
-数据只放在内存里，不往硬盘写文件（例外只有你点了才会发生的两件事：“创建快捷方式”建的快捷方式，和“检查更新”→“立即更新”下载的新版本程序文件）；每次启动从 ARAMKit 重新下载，需要联网。ARAMKit 有两个数据地址：中文站用的 data.aramkit.cn 和英文站用的 data.aramkit.com，内容完全一样。程序一启动两个一起试，用先连上的那个；正在用的出错就马上换另一个。所以 aramkit.cn 和 aramkit.com 能打开其中一个就能用。两个都连不上时程序照常运行，主窗口“数据”一行会写明每个地址错在哪，每 30 秒自动重试，网络好了不用重启。主窗口“数据”一行也会显示正在用哪个地址，诊断文件里有每个地址的成败记录。
+数据只放在内存里，不往硬盘写文件（例外只有你点了才会发生的几件事：“创建快捷方式”建的快捷方式，“检查更新”→“立即更新”下载的新版本程序文件，以及换界面语言时在注册表里记下的语言）；每次启动从 ARAMKit 重新下载，需要联网。ARAMKit 有两个数据地址：中文站用的 data.aramkit.cn 和英文站用的 data.aramkit.com，内容完全一样。程序一启动两个一起试，用先连上的那个；正在用的出错就马上换另一个。所以 aramkit.cn 和 aramkit.com 能打开其中一个就能用。两个都连不上时程序照常运行，主窗口“数据”一行会写明每个地址错在哪，每 30 秒自动重试，网络好了不用重启。主窗口“数据”一行也会显示正在用哪个地址，诊断文件里有每个地址的成败记录。
 
 ## 代码签名政策（Code signing policy）
 
@@ -99,6 +102,26 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 只动当前用户自己的东西，不需要管理员权限；不碰英雄联盟的任何文件，也不删你导出的诊断文件。下载的 zip 压缩包可以自己删掉；固定到任务栏的图标右键“取消固定”。
 
+## English
+
+ARAM Mayhem Helper is a small Windows tool for League of Legends ARAM: Mayhem, using data from [ARAMKit](https://aramkit.com/en-US). It is not an official product of Riot Games, Tencent or ARAMKit.
+
+- **Champ select**: tiers and ARAM balance changes of the champions you can pick; for your own champion, ability changes, the best summoner spells and skill order.
+- **In game**: a small window with your champion's skill order and build (starter items, core items, boots, later items with win / pick / lift), and more builds to choose from.
+- **Augment pick screen**: reads the cards on screen and shows, above each card, the rating, win rate, pick rate and lift for your champion (all stages and this pick), plus synergies with your items and augments.
+
+Download the latest `AramHexHelper-<version>-win64.zip` from [Releases](https://github.com/HHCreator/aram-hextech-helper/releases/latest), unzip it anywhere and double-click `AramHexHelper.exe`. No installation and no administrator rights needed. If Windows says "Windows protected your PC", click "More info" and then "Run anyway". Set the game's window mode to **Borderless** so the ratings can show on top of the game.
+
+- **Language**: pick "中文" or "English" in the top-right corner of the main window (or the tray menu "语言 / Language"); the helper restarts in that language. The first time, it follows the Windows display language. Champion, augment and item names come from ARAMKit's English data. The files next to the exe keep their Chinese names: `创建快捷方式.bat` creates desktop / Start menu shortcuts, `卸载.bat` uninstalls, and `使用说明.txt` is the read me (with an English part).
+- **Updates**: "Check for updates" next to the main window title; "Update now" downloads, verifies (SHA256) and test-runs the new version before swapping it in, and restores the old one if anything fails. GitHub is only contacted when you click.
+- **Safety**: read-only. It only uses the client's local interfaces and screenshots of the game (kept in memory), never changes game files, never touches game memory and needs no administrator rights. It writes nothing to disk unless you ask (shortcuts, an update, and one registry value with your language choice, `HKCU\Software\AramHexHelper`, removed on uninstall). Details (in Chinese): [docs/SAFETY.md](docs/SAFETY.md).
+
+![Main window (English)](docs/images/main-window-preview-en.png)
+
+![Small windows (English)](docs/images/small-windows-preview-en.png)
+
+![Augment ratings (English)](docs/images/augment-overlay-preview-en.png)
+
 ## 进度
 
 | 步骤 | 内容 | 状态 |
@@ -109,6 +132,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 | 4 | 打包成 exe：主窗口 + 托盘，按阶段自动弹小窗；支持英文和繁体游戏；卸载脚本；发布到 Releases | 完成 |
 | 5 | 选人小窗加平衡调整、召唤师技能、加点；局内小窗显示出装和加点；海克斯分阶段数据 | 完成 |
 | 6 | 海克斯选择界面显示装备、海克斯联动（已有的 / 可以去配的） | 完成 |
+| 7 | 在线更新；中文 / English 界面 | 完成 |
 
 ## 开发
 

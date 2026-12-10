@@ -17,13 +17,15 @@ from collections import Counter
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QGuiApplication, QMouseEvent
+from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication, QMouseEvent
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from aram_helper.data.models import ChampionBalance, ChampionBuild, CoreBuild, OptionStat
 from aram_helper.game.champ_select import TierRow
 from aram_helper.game.guide import ChampionGuide
 from aram_helper.game.watcher import IN_GAME_PHASES, Snapshot
+from aram_helper import i18n
+from aram_helper.i18n import N_, tr
 from aram_helper.ui.icon import app_icon
 
 TIER_COLORS = {
@@ -41,18 +43,24 @@ DIM_COLOR = "#9aa3b5"
 SAMPLE_COLOR = "#d7a349"
 LINK_COLOR = "#7fb8ff"
 WIDTH = 312
+# 英文界面宽一些：英文的装备名（Lord Dominik's Regards）比中文长很多，窄了补充装备表里一半的名字都要换行
+WIDTH_EN = 340
 # 英雄列表每行下面那一小行用简称，一行放得下
 SHORT_LABEL = {
-    "damageDealt": "输出",
-    "damageTaken": "承伤",
-    "abilityHaste": "急速",
-    "attackSpeed": "攻速",
-    "energyRegen": "回能",
-    "healing": "治疗",
-    "shielding": "护盾",
-    "tenacity": "韧性",
+    "damageDealt": N_("输出"),
+    "damageTaken": N_("承伤"),
+    "abilityHaste": N_("急速"),
+    "attackSpeed": N_("攻速"),
+    "energyRegen": N_("回能"),
+    "healing": N_("治疗"),
+    "shielding": N_("护盾"),
+    "tenacity": N_("韧性"),
 }
-NO_DATA = "数据没加载出来，稍后自动重试"
+NO_DATA = N_("数据没加载出来，稍后自动重试")
+
+
+def window_width() -> int:
+    return WIDTH_EN if i18n.is_english() else WIDTH
 
 
 def _e(text: str) -> str:
@@ -78,7 +86,7 @@ def modifiers_html(balance: ChampionBalance, *, short: bool = False) -> str:
     太长要换行时只在两项之间换。"""
     parts = []
     for m in balance.modifiers:
-        label = SHORT_LABEL.get(m.key, m.label) if short else m.label
+        label = tr(SHORT_LABEL[m.key]) if short and m.key in SHORT_LABEL else m.label
         color = BUFF_COLOR if m.is_buff else NERF_COLOR
         parts.append(f'{_keep(label)}&nbsp;<span style="color:{color}">{_keep(m.value_text)}</span>')
     return " · ".join(parts)
@@ -89,7 +97,7 @@ def row_balance_html(balance: ChampionBalance) -> str:
     parts = [modifiers_html(balance, short=True)] if balance.modifiers else []
     if balance.ability_changes:
         keys = " ".join(dict.fromkeys(c.key for c in balance.ability_changes if c.key))
-        parts.append(_keep(f"技能改动 {keys}" if keys else "有技能改动"))
+        parts.append(_keep(tr("技能改动 {keys}", keys=keys) if keys else tr("有技能改动")))
     return " · ".join(parts)
 
 
@@ -98,7 +106,7 @@ def ability_changes_html(balance: ChampionBalance) -> str:
     for change in balance.ability_changes:
         head = f"<b>{_e(change.key)}</b> {_e(change.ability)}".strip()
         body = "".join(_e(line) for line in change.lines)
-        lines.append(f"{head}：{body}" if body else head)
+        lines.append(tr("{head}：{body}", head=head, body=body) if body else head)
     return "<br>".join(lines)
 
 
@@ -118,22 +126,22 @@ def sample_tag(option: OptionStat | None) -> str:
     if option is None or not option.low_sample:
         return ""
     # 不换行空格：标记不会和前面的名称分到两行
-    return f'&nbsp;<span style="color:{SAMPLE_COLOR}; font-size:10px">{_keep("样本少")}</span>'
+    return f'&nbsp;<span style="color:{SAMPLE_COLOR}; font-size:10px">{_keep(tr("样本少"))}</span>'
 
 
 def stat_html(option: OptionStat, champion_win_rate: float | None, *, prefix: str = "") -> str:
     """一种选择的胜率、选取率，以及比这个英雄的平均胜率高（绿）或低（红）多少；样本少时再写上只有几场。"""
     parts = [prefix] if prefix else []
-    parts.append(f"胜率 {_pct(option.win_rate)}")
+    parts.append(tr("胜率 {rate}", rate=_pct(option.win_rate)))
     if option.pick_rate is not None:
-        parts.append(f"选取 {_pct(option.pick_rate)}")
+        parts.append(tr("选取 {rate}", rate=_pct(option.pick_rate)))
     text = " · ".join(_e(p) for p in parts)
     gain = option.gain(champion_win_rate)
     if gain is not None:
         color = BUFF_COLOR if gain >= 0 else NERF_COLOR
         text += f' · <span style="color:{color}">{gain * 100:+.1f}%</span>'
     if option.low_sample:
-        text += f' · <span style="color:{SAMPLE_COLOR}">{_keep(f"仅 {option.sample_count} 场")}</span>'
+        text += f' · <span style="color:{SAMPLE_COLOR}">{_keep(tr("仅 {count} 场", count=option.sample_count))}</span>'
     return _dim(text, 11)
 
 
@@ -194,8 +202,8 @@ def build_toggle_html(build: ChampionBuild, choice: BuildChoice) -> str:
     if len(build.cores) < 2:
         return ""
     if choice.listing:
-        return _link(f"{BUILD_LINK}close", "收起 ▴")
-    return _link(f"{BUILD_LINK}open", f"更多出装（共 {len(build.cores)} 套）▾")
+        return _link(f"{BUILD_LINK}close", tr("收起 ▴"))
+    return _link(f"{BUILD_LINK}open", tr("更多出装（共 {count} 套）▾", count=len(build.cores)))
 
 
 def build_list_html(build: ChampionBuild, current: CoreBuild, listing: str) -> str:
@@ -208,10 +216,10 @@ def build_list_html(build: ChampionBuild, current: CoreBuild, listing: str) -> s
         for key in build.archetypes:
             label = _e(next(c.archetype_label for c in build.cores if c.archetype == key))
             tabs.append(f"<b>{label}</b>" if key == shown[0].archetype else _link(f"{BUILD_LINK}type:{key}", label))
-        parts.append("流派：" + " · ".join(tabs))
+        parts.append(tr("流派：{types}", types=" · ".join(tabs)))
     head = shown[0]
     parts.append(stat_html(OptionStat((), head.archetype_win_rate, head.archetype_pick_rate), base,
-                           prefix="整个流派"))
+                           prefix=tr("整个流派")))
     rows = []
     for index, core in enumerate(build.cores):
         if core not in shown:
@@ -227,6 +235,8 @@ def build_list_html(build: ChampionBuild, current: CoreBuild, listing: str) -> s
 
 # 补充装备：ARAMKit 每套核心出装给最多 20 件。小窗默认列前几件，点「展开全部」才全列出来
 LATER_SHOWN = 6
+# 胜率 / 选取率 / 收益率 三列的列名（海克斯评级悬浮层也用这三个）
+STAT_COLUMNS = (N_("胜率"), N_("选取率"), N_("收益率"))
 LATER_MORE = "later:more"    # 小窗里链接的地址，点了由 TierWindow 处理
 LATER_LESS = "later:less"
 
@@ -246,7 +256,7 @@ def later_items_html(core: CoreBuild, *, expanded: bool = False) -> str:
     shown = options if expanded or not foldable else options[:LATER_SHOWN]
     base = core.items.win_rate
     num = 'align="right" style="padding-left:5px; font-size:11px; white-space:nowrap"'
-    head = "".join(f'<td {num}>{_dim(t)}</td>' for t in ("胜率", "选取率", "收益率"))
+    head = "".join(f'<td {num}>{_dim(_e(tr(t)))}</td>' for t in STAT_COLUMNS)
     rows = [f"<tr><td></td>{head}</tr>"]
     for option in shown:
         gain = option.gain(base)
@@ -258,7 +268,8 @@ def later_items_html(core: CoreBuild, *, expanded: bool = False) -> str:
             f"<td {num}>{_pct(option.pick_rate)}</td><td {num}>{gain_text}</td></tr>"
         )
     if foldable:
-        link = _link(LATER_LESS, "收起 ▴") if expanded else _link(LATER_MORE, f"展开全部 {len(options)} 件 ▾")
+        link = _link(LATER_LESS, tr("收起 ▴")) if expanded else \
+            _link(LATER_MORE, tr("展开全部 {count} 件 ▾", count=len(options)))
         rows.append(f'<tr><td colspan="4" style="padding-top:2px; font-size:11px">{link}</td></tr>')
     return f'<table width="100%" cellspacing="0" cellpadding="0">{"".join(rows)}</table>'
 
@@ -267,18 +278,18 @@ def champ_select_rows(guide: ChampionGuide) -> list[tuple[str, str]]:
     """选人时自己英雄的详情：技能改动、召唤师技能、技能加点。"""
     rows = []
     if guide.balance.ability_changes:
-        rows.append(("技能改动", ability_changes_html(guide.balance)))
+        rows.append((tr("技能改动"), ability_changes_html(guide.balance)))
     build = guide.build
     if build is not None:
         base = build.champion_win_rate
         if build.summoners:
             best = build.summoners[0]
-            rows.append(("召唤师技能", _choice(best, " + ".join(best.names), base)))
+            rows.append((tr("召唤师技能"), _choice(best, " + ".join(best.names), base)))
         if build.skills:
             best = build.skills[0]
-            rows.append(("技能加点", _choice(best, " > ".join(best.names), base)))
+            rows.append((tr("技能加点"), _choice(best, " > ".join(best.names), base)))
     elif guide.error:
-        rows.append(("召唤师技能", _dim(NO_DATA)))
+        rows.append((tr("召唤师技能"), _dim(tr(NO_DATA))))
     return rows
 
 
@@ -289,32 +300,33 @@ def in_game_rows(guide: ChampionGuide, choice: BuildChoice = BuildChoice(), *,
     rows = []
     build = guide.build
     if build is None:
-        rows.append(("出装加点", _dim(NO_DATA)))
+        rows.append((tr("出装加点"), _dim(tr(NO_DATA))))
     else:
         base = build.champion_win_rate
         if build.skills:
             best = build.skills[0]
-            rows.append(("技能加点", _choice(best, " > ".join(best.names), base)))
+            rows.append((tr("技能加点"), _choice(best, " > ".join(best.names), base)))
         core = chosen_core(build, choice)
         if core is not None:
             if core.starters is not None and core.starters.names:
-                rows.append(("出门装", _e(items_text(core.starters.names, " + ")) + sample_tag(core.starters)))
+                rows.append((tr("出门装"), _e(items_text(core.starters.names, " + ")) + sample_tag(core.starters)))
             # 不是最优那套时写上是这一类里的第几套，玩家知道自己换过
-            label = core.archetype_label if core is build.core else f"{core.archetype_label} 第 {core.rank} 套"
+            label = core.archetype_label if core is build.core else \
+                tr("{type} 第 {rank} 套", type=core.archetype_label, rank=core.rank)
             toggle = build_toggle_html(build, choice)
-            rows.append(("核心出装", _choice(core.items, items_text(core.items.names, " → "), base, prefix=label)
+            rows.append((tr("核心出装"), _choice(core.items, items_text(core.items.names, " → "), base, prefix=label)
                          + (f"<br>{toggle}" if toggle else "")))
             if choice.listing and len(build.cores) > 1:
                 rows.append(("", build_list_html(build, core, choice.listing)))
             if core.boots is not None and core.boots.names:
-                rows.append(("鞋子", _e(core.boots.names[0]) + sample_tag(core.boots)))
+                rows.append((tr("鞋子"), _e(core.boots.names[0]) + sample_tag(core.boots)))
             later = later_items_html(core, expanded=later_expanded)
             if later:
-                rows.append(("补充装备", later))
+                rows.append((tr("补充装备"), later))
     if guide.balance.modifiers:
-        rows.append(("大乱斗调整", modifiers_html(guide.balance)))
+        rows.append((tr("大乱斗调整"), modifiers_html(guide.balance)))
     if guide.balance.ability_changes:
-        rows.append(("技能改动", ability_changes_html(guide.balance)))
+        rows.append((tr("技能改动"), ability_changes_html(guide.balance)))
     return rows
 
 
@@ -346,7 +358,17 @@ QLabel {{ color: #e8ebf2; font-family: "Microsoft YaHei UI", "Microsoft YaHei", 
 #chipText {{ font-size: 12px; color: #c9cfdb; }}
 """
 # 最小化后剩下的小按钮上写的字
-CHIP_TEXT = "展开"
+CHIP_TEXT = N_("展开")
+
+
+def _source_tag_width() -> int:
+    """英雄列表每行右边“我的 / 替补 / 队友”那一格的宽度：放得下最长的那个（英文比中文宽）。"""
+    from aram_helper.game.champ_select import SOURCE_LABEL
+
+    font = QFont("Microsoft YaHei UI")
+    font.setPixelSize(11)
+    metrics = QFontMetrics(font)
+    return max(26, *(metrics.horizontalAdvance(tr(label)) + 4 for label in SOURCE_LABEL.values()))
 
 
 def _row_widget(row: TierRow) -> QWidget:
@@ -372,7 +394,7 @@ def _row_widget(row: TierRow) -> QWidget:
     win.setFixedWidth(44)
     win.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
     tag = QLabel(row.source_label)
-    tag.setFixedWidth(26)
+    tag.setFixedWidth(_source_tag_width())
     tag.setStyleSheet(f"font-size:11px; color:{SOURCE_COLORS.get(row.source, '#c7c7d1')};")
     tag.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
     top.addWidget(badge)
@@ -409,7 +431,7 @@ class TierWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         # 不要右键菜单：游戏里右键走路时误点到小窗，不能弹出东西挡着
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.PreventContextMenu)
-        self.setWindowTitle("海克斯大乱斗助手")
+        self.setWindowTitle(tr("海克斯大乱斗助手"))
         self.setStyleSheet(STYLE)
         self._drag_from: QPoint | None = None
         self._press_at: QPoint | None = None
@@ -437,8 +459,8 @@ class TierWindow(QWidget):
         header.addWidget(self._title)
         header.addStretch(1)
         for text, tip, slot in (
-            ("–", "最小化：缩成一个小按钮，点一下就展开", self.collapse),
-            ("×", "关掉小窗（下次选人、下局游戏还会出现；托盘菜单“显示小窗”可以马上找回）",
+            ("–", tr("最小化：缩成一个小按钮，点一下就展开"), self.collapse),
+            ("×", tr("关掉小窗（下次选人、下局游戏还会出现；托盘菜单“显示小窗”可以马上找回）"),
              self.hide_requested.emit),
         ):
             button = QPushButton(text)
@@ -484,11 +506,11 @@ class TierWindow(QWidget):
         self._footer.setObjectName("footer")
         layout.addWidget(self._footer)
 
-        self.setFixedWidth(WIDTH)
+        self.setFixedWidth(window_width())
         self._shown: Snapshot | None = None
         # 对局中玩家选的出装：(英雄 id, 选择)。下次选人时清掉，换了英雄也不再用
         self._build_choice: tuple[int, BuildChoice] = (0, BuildChoice())
-        self.show_snapshot(Snapshot(False, "", "正在启动…"))
+        self.show_snapshot(Snapshot(False, "", tr("正在启动…")))
 
     def _make_chip(self) -> QFrame:
         """最小化后剩下的小按钮：图标加“展开”两个字。点一下展开，按住可以拖动。"""
@@ -496,14 +518,14 @@ class TierWindow(QWidget):
         chip.setObjectName("chip")
         chip.setAttribute(Qt.WidgetAttribute.WA_Hover)   # 鼠标移上去变亮
         chip.setCursor(Qt.CursorShape.PointingHandCursor)
-        chip.setToolTip("点一下展开小窗（按住可以拖动）")
+        chip.setToolTip(tr("点一下展开小窗（按住可以拖动）"))
         row = QHBoxLayout(chip)
         row.setContentsMargins(7, 4, 9, 4)
         row.setSpacing(5)
         icon = QLabel()
         icon.setPixmap(app_icon().pixmap(16, 16))
         icon.setFixedSize(16, 16)
-        text = QLabel(CHIP_TEXT)
+        text = QLabel(tr(CHIP_TEXT))
         text.setObjectName("chipText")
         row.addWidget(icon)
         row.addWidget(text)
@@ -534,7 +556,7 @@ class TierWindow(QWidget):
         else:
             self._show_champ_select(snap)
             version = snap.data_version
-        footer = f"数据：ARAMKit {version}".strip() if version or snap.guide is not None else ""
+        footer = tr("数据：ARAMKit {version}", version=version).strip() if version or snap.guide is not None else ""
         self._footer.setText(footer)
         self._footer.setVisible(bool(footer))
         self._fit()
@@ -562,9 +584,9 @@ class TierWindow(QWidget):
         self._line.setVisible(bool(rows) and self._rows_host.isVisibleTo(self))
 
     def _show_in_game(self, guide: ChampionGuide) -> None:
-        self._title.setText(f"海克斯大乱斗 · {guide.name}")
-        tier = f"{guide.tier} 级 · " if guide.tier else ""
-        self._status.setText(f"{tier}胜率 {_pct(guide.win_rate)}")
+        self._title.setText(tr("海克斯大乱斗 · {name}", name=guide.name))
+        tier = tr("{tier} 级 · ", tier=guide.tier) if guide.tier else ""
+        self._status.setText(tr("{tier}胜率 {rate}", tier=tier, rate=_pct(guide.win_rate)))
         self._set_rows(())
         self._set_detail("", in_game_rows(guide, self.build_choice, later_expanded=self._later_expanded))
 
@@ -615,7 +637,7 @@ class TierWindow(QWidget):
     def _show_champ_select(self, snap: Snapshot) -> None:
         if snap.in_champ_select:   # 新的一局：上一局选的出装不再用
             self._build_choice = (0, BuildChoice())
-        self._title.setText("海克斯大乱斗 · 英雄强度")
+        self._title.setText(tr("海克斯大乱斗 · 英雄强度"))
         self._status.setText(snap.status)
         self._set_rows(snap.rows)
         guide = snap.guide
@@ -642,7 +664,7 @@ class TierWindow(QWidget):
         self._collapsed = collapsed
         self._panel.setVisible(not collapsed)
         self._chip.setVisible(collapsed)
-        self.setFixedWidth(self._chip.sizeHint().width() if collapsed else WIDTH)
+        self.setFixedWidth(self._chip.sizeHint().width() if collapsed else window_width())
         self._fit()
         self.move(self._on_screen(QPoint(right - self.width(), top)))
 
@@ -667,10 +689,10 @@ class TierWindow(QWidget):
         layout = self.layout()
         layout.activate()
         if layout.hasHeightForWidth():
-            height = layout.totalHeightForWidth(WIDTH)
+            height = layout.totalHeightForWidth(window_width())
         else:
             height = layout.totalSizeHint().height()
-        self.resize(WIDTH, height)
+        self.resize(window_width(), height)
 
     def move_to_default_position(self) -> None:
         screen = QGuiApplication.primaryScreen()
