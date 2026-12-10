@@ -14,12 +14,13 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from aram_helper.data.models import ChampionBalance, ChampionTier
+from aram_helper.i18n import N_, tr
 
 # 海克斯大乱斗的队列 id / 模式名（参考 hex-helper、aramgg_client）
 MAYHEM_QUEUE_IDS = frozenset({2400, 2401, 2402})
 MAYHEM_GAME_MODES = ("KIWI", "MAYHEM")
 
-SOURCE_LABEL = {"mine": "我的", "bench": "替补", "teammate": "队友"}
+SOURCE_LABEL = {"mine": N_("我的"), "bench": N_("替补"), "teammate": N_("队友")}
 _SOURCE_ORDER = {"mine": 0, "bench": 1, "teammate": 2}
 
 
@@ -78,8 +79,8 @@ def parse_session(session: Mapping[str, Any]) -> ChampSelectState:
 @dataclass(frozen=True)
 class TierRow:
     champion_id: int
-    name: str          # 例如「亚索」
-    title: str         # 例如「疾风剑豪」
+    name: str          # 例如「亚索」（英文界面是 Yasuo）
+    title: str         # 例如「疾风剑豪」（英文界面是 the Unforgiven）
     tier: str          # S/A/B/C/D，没有数据时为空
     rank: int | None
     win_rate: float | None
@@ -88,7 +89,7 @@ class TierRow:
 
     @property
     def source_label(self) -> str:
-        return SOURCE_LABEL.get(self.source, self.source)
+        return tr(SOURCE_LABEL[self.source]) if self.source in SOURCE_LABEL else self.source
 
 
 def build_rows(
@@ -110,11 +111,10 @@ def build_rows(
     for cid, source in sources.items():
         tier = tiers.get(cid)
         if tier is not None:
-            # ARAMKit 的 name 是称号（疾风剑豪），title 是英雄名（亚索）
-            rows.append(TierRow(cid, tier.champion.title, tier.champion.name, tier.tier,
+            rows.append(TierRow(cid, tier.champion.display_name, tier.champion.epithet, tier.tier,
                                 tier.rank, tier.win_rate, source, balances.get(cid, ChampionBalance())))
         else:
-            rows.append(TierRow(cid, f"英雄 {cid}", "", "", None, None, source,
+            rows.append(TierRow(cid, tr("英雄 {id}", id=cid), "", "", None, None, source,
                                 balances.get(cid, ChampionBalance())))
 
     def key(row: TierRow) -> tuple:

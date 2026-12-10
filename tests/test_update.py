@@ -14,7 +14,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from aram_helper import update
+from aram_helper import i18n, update
 from aram_helper.update import Asset, Release, UpdateError
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -514,6 +514,7 @@ def test_command_matches_the_script_parameters(tmp_path):
     assert cmd[cmd.index("-WaitPid") + 1] == "1234"
     assert cmd[cmd.index("-FromVersion") + 1] == "0.3.3"
     assert cmd[cmd.index("-ToVersion") + 1] == "0.4.0"
+    assert cmd[cmd.index("-Lang") + 1] == i18n.language()   # 结果窗口和新版本用程序现在的界面语言
     assert "-Silent" not in cmd and "-NoLaunch" not in cmd   # 用户要看到结果，更新完要自动打开
     params = _script_params()
     for arg in cmd[cmd.index("-File") + 2:]:
@@ -644,6 +645,16 @@ def test_powershell_variables_are_not_glued_to_chinese(script):
     glued = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*(?=[\u3400-\u9fff\uf900-\ufaff])")
     lines = script.read_text(encoding="utf-8-sig").splitlines()
     assert [line for line in lines if not line.lstrip().startswith("#") and glued.search(line)] == []
+
+
+@pytest.mark.parametrize("script", sorted([*ROOT.glob("src/aram_helper/assets/*.ps1"), *ROOT.glob("packaging/*.ps1")]),
+                         ids=lambda p: p.name)
+def test_powershell_variables_are_not_followed_by_a_colon(script):
+    """\"$name: x\" 在 PowerShell 里是语法错误（冒号前面的会被当成 env: 那样的驱动器名），要写成 \"$($name): x\"。"""
+    scoped = r"(?!(?:env|script|global|local|private|using|function|variable|alias):)"
+    colon = re.compile(r"\$" + scoped + r"[A-Za-z_][A-Za-z0-9_]*:(?!:)")
+    lines = script.read_text(encoding="utf-8-sig").splitlines()
+    assert [line for line in lines if not line.lstrip().startswith("#") and colon.search(line)] == []
 
 
 def test_uninstaller_removes_leftover_update_folder():

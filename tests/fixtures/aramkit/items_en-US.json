@@ -1,0 +1,188 @@
+{
+ "0": {
+  "name": "No Boots",
+  "icon": "assets/item/no-boots-03c39c232a5a.webp"
+ },
+ "1018": {
+  "name": "Cloak of Agility",
+  "icon": "assets/item/1018-92b7410f86ee.webp"
+ },
+ "1052": {
+  "name": "Amplifying Tome",
+  "icon": "assets/item/1052-1e1d2dfc7338.webp"
+ },
+ "2022": {
+  "name": "Glowing Mote",
+  "icon": "assets/item/2022-79fed0156777.webp"
+ },
+ "3006": {
+  "name": "Berserker's Greaves",
+  "icon": "assets/item/3006-d954ceac7771.webp",
+  "categories": [
+   "AttackSpeed",
+   "Boots"
+  ]
+ },
+ "3008": {
+  "name": "Gluttonous Greaves",
+  "icon": "assets/item/3008-7ac06b7b0793.webp",
+  "categories": [
+   "LifeSteal",
+   "SpellVamp",
+   "Boots"
+  ]
+ },
+ "3032": {
+  "name": "Yun Tal Wildarrows",
+  "icon": "assets/item/3032-967dee8ea4ca.webp"
+ },
+ "3046": {
+  "name": "Phantom Dancer",
+  "icon": "assets/item/3046-f2ae91b9527d.webp"
+ },
+ "3065": {
+  "name": "Spirit Visage",
+  "icon": "assets/item/3065-de4552fbe0bf.webp"
+ },
+ "3072": {
+  "name": "Bloodthirster",
+  "icon": "assets/item/3072-3fb1a08e47e0.webp"
+ },
+ "3113": {
+  "name": "Aether Wisp",
+  "icon": "assets/item/3113-4fe97dfc3843.webp"
+ },
+ "3153": {
+  "name": "Blade of The Ruined King",
+  "icon": "assets/item/3153-36d7d980d54c.webp"
+ },
+ "6333": {
+  "name": "Death's Dance",
+  "icon": "assets/item/6333-2647b492690e.webp"
+ },
+ "123430": {
+  "name": "Rite of Ruin",
+  "icon": "assets/item/123430-bdb415ba7940.webp"
+ },
+ "2504": {
+  "name": "Kaenic Rookern"
+ },
+ "2512": {
+  "name": "Fiendhunter Bolts"
+ },
+ "2517": {
+  "name": "Endless Hunger"
+ },
+ "2526": {
+  "name": "Whispering Circlet"
+ },
+ "3009": {
+  "name": "Boots of Swiftness",
+  "categories": [
+   "Boots"
+  ]
+ },
+ "3031": {
+  "name": "Infinity Edge"
+ },
+ "3033": {
+  "name": "Mortal Reminder"
+ },
+ "3036": {
+  "name": "Lord Dominik's Regards"
+ },
+ "3047": {
+  "name": "Plated Steelcaps",
+  "categories": [
+   "Armor",
+   "Boots"
+  ]
+ },
+ "3073": {
+  "name": "Experimental Hexplate"
+ },
+ "3074": {
+  "name": "Ravenous Hydra"
+ },
+ "3078": {
+  "name": "Trinity Force"
+ },
+ "3084": {
+  "name": "Heartsteel"
+ },
+ "3085": {
+  "name": "Runaan's Hurricane"
+ },
+ "3091": {
+  "name": "Wit's End"
+ },
+ "3109": {
+  "name": "Knight's Vow"
+ },
+ "3110": {
+  "name": "Frozen Heart"
+ },
+ "3111": {
+  "name": "Mercury's Treads",
+  "categories": [
+   "Boots",
+   "SpellBlock",
+   "Tenacity"
+  ]
+ },
+ "3139": {
+  "name": "Mercurial Scimitar"
+ },
+ "3143": {
+  "name": "Randuin's Omen"
+ },
+ "3158": {
+  "name": "Ionian Boots of Lucidity",
+  "categories": [
+   "Boots",
+   "CooldownReduction"
+  ]
+ },
+ "3161": {
+  "name": "Spear of Shojin"
+ },
+ "3508": {
+  "name": "Essence Reaver"
+ },
+ "4005": {
+  "name": "Imperial Mandate"
+ },
+ "4401": {
+  "name": "Force of Nature"
+ },
+ "6617": {
+  "name": "Moonstone Renewer"
+ },
+ "6631": {
+  "name": "Stridebreaker"
+ },
+ "6662": {
+  "name": "Iceborn Gauntlet"
+ },
+ "6665": {
+  "name": "Jak'Sho, The Protean"
+ },
+ "6672": {
+  "name": "Kraken Slayer"
+ },
+ "6673": {
+  "name": "Immortal Shieldbow"
+ },
+ "6676": {
+  "name": "The Collector"
+ },
+ "6695": {
+  "name": "Serpent's Fang"
+ },
+ "6696": {
+  "name": "Axiom Arc"
+ },
+ "124011": {
+  "name": "Sword of Blossoming Dawn"
+ }
+}

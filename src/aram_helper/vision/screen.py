@@ -16,6 +16,8 @@ from typing import Protocol
 
 from PIL import Image
 
+from aram_helper.i18n import tr
+
 logger = logging.getLogger(__name__)
 
 GAME_WINDOW_CLASS = "RiotWindowClass"
@@ -99,7 +101,7 @@ def make_grabber() -> ScreenGrabber:
         try:
             return GdiGrabber()
         except Exception as exc:
-            logger.warning("GDI 截图不可用，改用 mss：%s", exc)
+            logger.warning(tr("GDI 截图不可用，改用 mss：%s"), exc)
     return MssGrabber()
 
 
@@ -186,12 +188,12 @@ class GdiGrabber:
         self._memdc = None
         self._screen = user32.GetDC(None)
         if not self._screen:
-            raise OSError(ctypes.get_last_error(), "GetDC 失败")
+            raise OSError(ctypes.get_last_error(), tr("GetDC 失败"))
         self._memdc = gdi32.CreateCompatibleDC(self._screen)
         if not self._memdc:
             error = ctypes.get_last_error()
             self.close()
-            raise OSError(error, "CreateCompatibleDC 失败")
+            raise OSError(error, tr("CreateCompatibleDC 失败"))
 
     def _make_bitmap(self, width: int, height: int) -> None:
         ctypes = self._ctypes
@@ -207,7 +209,7 @@ class GdiGrabber:
         bitmap = self._gdi32.CreateDIBSection(self._memdc, ctypes.byref(info), _DIB_RGB_COLORS,
                                               ctypes.byref(bits), None, 0)
         if not bitmap or not bits.value:
-            raise OSError(ctypes.get_last_error(), "CreateDIBSection 失败")
+            raise OSError(ctypes.get_last_error(), tr("CreateDIBSection 失败"))
         self._previous = self._gdi32.SelectObject(self._memdc, bitmap)
         self._bitmap, self._bits, self._size = bitmap, bits, (width, height)
 
@@ -220,13 +222,13 @@ class GdiGrabber:
     def grab(self, rect: Rect) -> Image.Image:
         width, height = rect.width, rect.height
         if width <= 0 or height <= 0:
-            raise ValueError(f"截图区域是空的：{rect}")
+            raise ValueError(tr("截图区域是空的：{rect}", rect=rect))
         if not self._memdc:
-            raise OSError("截图器已经关闭")
+            raise OSError(tr("截图器已经关闭"))
         if (width, height) != self._size:
             self._make_bitmap(width, height)
         if not self._gdi32.BitBlt(self._memdc, 0, 0, width, height, self._screen, rect.left, rect.top, _SRCCOPY):
-            raise OSError(self._ctypes.get_last_error(), "BitBlt 失败")
+            raise OSError(self._ctypes.get_last_error(), tr("BitBlt 失败"))
         self._gdi32.GdiFlush()
         data = self._ctypes.string_at(self._bits.value, width * height * 4)
         return Image.frombytes("RGB", (width, height), data, "raw", "BGRX")

@@ -9,6 +9,8 @@
   B. 文件夹里多放一个用户自己的文件，从“程序里卸载”的方式（-WaitPid）运行脚本：
      程序文件删掉，用户文件和文件夹留着。
 最后检查只有本程序的痕迹被清理，别的程序的都还在。
+Actions 的 Windows 是英文系统：用环境变量 ARAM_HELPER_LANG 把程序和脚本定成中文界面（中文快捷方式名字），
+英文界面单独查：B 用英文界面建快捷方式（名字是“ARAM Mayhem Helper”），B 的卸载和“不是本程序的文件夹”也用英文跑一遍。
 #>
 param([Parameter(Mandatory = $true)][string]$Dist)
 
@@ -20,6 +22,7 @@ trap {
     exit 1
 }
 $Dist = (Resolve-Path -LiteralPath $Dist).Path
+$env:ARAM_HELPER_LANG = 'zh-CN'   # 下面启动的程序和卸载脚本都用中文界面（英文的单独指定）
 $tempBase = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [System.IO.Path]::GetTempPath() }
 $root = Join-Path $tempBase '卸载 测试 (中文)'
 $parentA = Join-Path $root 'AramHexHelper-v0.0.0-win64'
@@ -80,6 +83,8 @@ New-Item -ItemType Directory -Force -Path $stranger | Out-Null
 Set-Content -LiteralPath (Join-Path $stranger 'keep.txt') -Value 'x'
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ps1A -AppDir $stranger -Silent
 Check ($LASTEXITCODE -eq 2) "不是本程序的文件夹时退出码是 2（实际 $LASTEXITCODE）"
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $ps1A -AppDir $stranger -Silent -Lang en-US
+Check ($LASTEXITCODE -eq 2) "英文界面：不是本程序的文件夹时退出码是 2（实际 $LASTEXITCODE）"
 Check (Test-Path -LiteralPath (Join-Path $stranger 'keep.txt')) '不是本程序的文件夹里的文件没被删'
 
 # ---- 造痕迹：本程序的（应该被清理）和别的程序的（应该留着） ----
@@ -165,6 +170,18 @@ Check (Test-LinkTo $ourStartLink $exeA) '创建快捷方式.bat 在开始菜单�
 $again = Start-Process -FilePath $exeA -ArgumentList '--create-shortcuts', '--quiet' -Wait -PassThru
 Check ($again.ExitCode -eq 0) "快捷方式已经有了时再建一次，退出码是 0（实际 $($again.ExitCode)）"
 
+# ---- 0（英文界面）：B 建的快捷方式用英文名字；A 卸载时不动，B 卸载时删掉 ----
+$enDesktopLink = Join-Path $desktop 'ARAM Mayhem Helper.lnk'
+$enStartLink = Join-Path $programs 'ARAM Mayhem Helper.lnk'
+foreach ($link in $enDesktopLink, $enStartLink) { Remove-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue }
+$env:ARAM_HELPER_LANG = 'en-US'
+$english = Start-Process -FilePath $exeB -ArgumentList '--create-shortcuts', '--quiet' -Wait -PassThru
+$env:ARAM_HELPER_LANG = 'zh-CN'
+Check ($english.ExitCode -eq 0) "英文界面建快捷方式，退出码是 0（实际 $($english.ExitCode)）"
+Check (Test-LinkTo $enDesktopLink $exeB) '英文界面在桌面建了指向 B 的 ARAM Mayhem Helper'
+Check (Test-LinkTo $enStartLink $exeB) '英文界面在开始菜单建了指向 B 的 ARAM Mayhem Helper'
+Check (Test-LinkTo $ourDesktopLink $exeA) '英文界面没有动指向 A 的中文名字快捷方式'
+
 # ---- A：程序在运行，双击“卸载.bat” ----
 $procA = Start-Process -FilePath $exeA -PassThru
 Start-Sleep -Seconds 8
@@ -212,6 +229,7 @@ Check (Test-Path -LiteralPath $linkB) '指向另一份还在的程序的快捷�
 Check (Test-Path -LiteralPath $linkOther) '别的程序的快捷方式还在'
 Check (-not (Test-Path -LiteralPath $ourDesktopLink)) '删掉了程序建的桌面快捷方式'
 Check (-not (Test-Path -LiteralPath $ourStartLink)) '删掉了程序建的开始菜单快捷方式'
+Check ((Test-LinkTo $enDesktopLink $exeB) -and (Test-LinkTo $enStartLink $exeB)) '指向 B 的英文名字快捷方式留着'
 
 # ---- B：文件夹里有用户自己的文件，从程序里卸载（-WaitPid，程序不退出时脚本会把它关掉） ----
 $notes = Join-Path $appB '我的笔记.txt'
@@ -225,7 +243,8 @@ $runningB = -not $procB.HasExited
 Write-Host "程序 B 启动后在运行：$runningB"
 $tempScript = Join-Path ([System.IO.Path]::GetTempPath()) "aram-helper-uninstall-$($procB.Id).ps1"
 Copy-Item -LiteralPath (Join-Path $appB '_internal\aram_helper\assets\uninstall.ps1') -Destination $tempScript
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tempScript -AppDir $appB -WaitPid $procB.Id -Yes -Silent -CleanupScript
+# 英文界面（和英文界面的程序里点“Uninstall…”一样，程序会传 -Lang en-US）
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tempScript -AppDir $appB -WaitPid $procB.Id -Yes -Silent -CleanupScript -Lang en-US
 Check ($LASTEXITCODE -eq 0) "B 卸载退出码是 0（实际 $LASTEXITCODE）"
 if ($runningB) { Check $procB.HasExited '程序 B 被关掉了' }
 foreach ($name in 'AramHexHelper.exe', '_internal', '创建快捷方式.bat', '卸载.bat', '使用说明.txt', '_update') {
@@ -235,6 +254,7 @@ Check (Test-Path -LiteralPath $notes) '用户自己的文件留着'
 Check (-not (Test-Path -LiteralPath $tempScript)) '临时卸载脚本删掉了自己'
 Check (-not (Test-Value $run 'AramHexHelperTestB')) 'B 的开机启动项删掉了'
 Check (-not (Test-Path -LiteralPath $linkB)) 'B 的快捷方式删掉了'
+Check (-not (Test-Path -LiteralPath $enDesktopLink) -and -not (Test-Path -LiteralPath $enStartLink)) 'B 的英文名字快捷方式删掉了'
 
 # ---- 收拾测试留下的对照项 ----
 $HKCU.OpenSubKey($mui, $true).DeleteValue("$otherMui.FriendlyAppName", $false)
@@ -244,7 +264,7 @@ $HKCU.DeleteSubKeyTree("$notify\Test.KeepOther", $false)
 $HKCU.OpenSubKey($ua, $true).DeleteValue((ConvertTo-Rot13 $other), $false)
 $HKCU.OpenSubKey($run, $true).DeleteValue('KeepOtherTest', $false)
 Remove-Item -LiteralPath $linkOther -Force -ErrorAction SilentlyContinue
-foreach ($link in $ourDesktopLink, $ourStartLink) { Remove-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue }
+foreach ($link in $ourDesktopLink, $ourStartLink, $enDesktopLink, $enStartLink) { Remove-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue }
 Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $linkWork -Recurse -Force -ErrorAction SilentlyContinue
 

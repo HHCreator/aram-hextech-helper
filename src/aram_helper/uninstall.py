@@ -16,6 +16,8 @@ import tempfile
 from importlib import resources
 from pathlib import Path
 
+from aram_helper import i18n
+
 EXE_NAME = "AramHexHelper.exe"
 SCRIPT_NAME = "uninstall.ps1"
 
@@ -44,12 +46,13 @@ def powershell_exe() -> str:
 
 
 def command(script: Path, folder: Path, pid: int, powershell: str = "powershell.exe") -> list[str]:
-    """程序里已经问过“确定吗”，所以带 -Yes；脚本最后会弹窗告诉用户结果。"""
+    """程序里已经问过“确定吗”，所以带 -Yes；脚本最后会弹窗告诉用户结果（用程序现在的界面语言）。"""
     return [
         powershell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
         "-File", str(script),
         "-AppDir", str(folder),
         "-WaitPid", str(pid),
+        "-Lang", i18n.language(),
         "-Yes", "-CleanupScript",
     ]
 

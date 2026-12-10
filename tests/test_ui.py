@@ -639,19 +639,26 @@ _NATIVE_FONT_PROBE = """
 import json, sys
 from PySide6.QtGui import QFont, QFontInfo, QFontMetrics, QGuiApplication
 app = QGuiApplication(sys.argv[:1])
-from aram_helper.ui.augment_overlay import COLUMNS, FONT, LABEL_W, NUM_LEFT, NUM_RIGHT_PAD, TAG_W, number_layout
-left, right = NUM_LEFT, LABEL_W - 8 - TAG_W - NUM_RIGHT_PAD
-font, edges = number_layout(left, right)
-metrics = QFontMetrics(QFont(FONT, 11))
-print(json.dumps({
+from aram_helper import i18n
+from aram_helper.ui.augment_overlay import COLUMNS, FONT, NUM_LEFT, NUM_RIGHT_PAD, label_width, number_layout, tag_width
+result = {
     "platform": app.platformName(),
     "family": QFontInfo(QFont(FONT, 11)).family(),
     "dpr": app.devicePixelRatio(),
-    "size": font.pointSize(),
-    "last_edge": edges[-1],
-    "right": right,
-    "widths_11pt": [metrics.horizontalAdvance(sample) for _, sample in COLUMNS],
-}))
+}
+metrics = QFontMetrics(QFont(FONT, 11))
+for lang in (i18n.ZH, i18n.EN):   # 英文界面的标签宽一些，右边的小字（All stages）也宽
+    i18n.set_language(lang)
+    left, right = NUM_LEFT, label_width() - 8 - tag_width() - NUM_RIGHT_PAD
+    font, edges = number_layout(left, right)
+    result[lang] = {
+        "size": font.pointSize(),
+        "last_edge": edges[-1],
+        "right": right,
+        "tag_width": tag_width(),
+        "widths_11pt": [metrics.horizontalAdvance(sample) for _, sample in COLUMNS],
+    }
+print(json.dumps(result))
 """
 
 
@@ -671,8 +678,10 @@ def test_overlay_numbers_keep_full_size_with_windows_font_engine():
     probe = json.loads(proc.stdout.strip().splitlines()[-1])
     if "yahei" not in probe["family"].lower():
         pytest.skip(f"这台机器没有微软雅黑：{probe}")
-    # 玩家电脑上三列数字用正常大小的字就放得下，不压到右边的“全阶段”
-    assert probe["size"] == NUMBER_SIZES[0] and probe["last_edge"] <= probe["right"], probe
+    # 玩家电脑上三列数字用正常大小的字就放得下，不压到右边的“全阶段”（英文界面也一样）
+    for lang in ("zh-CN", "en-US"):
+        layout = probe[lang]
+        assert layout["size"] == NUMBER_SIZES[0] and layout["last_edge"] <= layout["right"], probe
 
 
 def test_overlay_draws_column_names_and_numbers(helper, fake):

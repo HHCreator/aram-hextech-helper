@@ -22,22 +22,27 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QFontMetricsF, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from aram_helper.data.models import AugmentRating, CardSynergy, Synergy
 from aram_helper.game.augment_watcher import AugmentSnapshot, CardView
-from aram_helper.ui.tier_window import TIER_COLORS
+from aram_helper import i18n
+from aram_helper.i18n import N_, tr
+from aram_helper.ui.tier_window import STAT_COLUMNS, TIER_COLORS
 
 FONT = "Microsoft YaHei UI"
 # 标签宽度：100% 缩放时 Windows 按整像素量字宽，比别的情况宽一些，这样 11 号字的三列数字也放得下
 LABEL_W = 264
+# 英文界面的标签宽度：右边的 All stages、收益率那一列的 Low sample、联动里的名称都比中文长。
+# 1080p 125% 缩放时 280 是 350 物理像素，相邻两张卡（中心相距约 356）的标签仍然碰不到
+LABEL_W_EN = 280
 ROW_H = 24
 PAD = 6
 GAP = 10
 # 最上面列名（胜率 / 选取率 / 收益率）那一行的高度
 HEAD_H = 16
-# 每行右边“全阶段 / 阶段 2”小字占的宽度
+# 每行右边“全阶段 / 阶段 2”小字至少占这么宽（英文宽一些时按字的宽度来，见 tag_width）
 TAG_W = 40
 # tier 方块右边的文字从哪开始（方块在 6~34）
 TEXT_LEFT = 42
@@ -48,7 +53,10 @@ MIN_COL_GAP = 4
 # 数字的字号：先用 11 号，放不下再用小的
 NUMBER_SIZES = (11, 10, 9)
 # 三列的列名，和每列最宽时的数字（用来算每列要多宽）
-COLUMNS = (("胜率", "88.8%"), ("选取率", "88.8%"), ("收益率", "+88.8%"))
+COLUMNS = tuple(zip(STAT_COLUMNS, ("88.8%", "88.8%", "+88.8%")))
+# 收益率那一列没有数字时写的小字（英文比数字宽，排列的时候也要算上）
+GLOBAL_TEXT = N_("通用数据")
+LOW_SAMPLE_TEXT = N_("样本少")
 # 窗口比标签外框多留的边（描边有 2 像素宽）
 MARGIN = 3
 # 联动每行的高度、和上面评级之间的间隔、左边“已有 / 装备 / 海克斯”小字占的宽度
@@ -57,6 +65,8 @@ SYN_GAP = 6
 SYN_TAG_W = 40
 # 一行里两个联动之间的空隙
 SYN_SPACING = 10
+# 联动三行左边的小字
+SYNERGY_TAGS = (N_("已有"), N_("装备"), N_("海克斯"))
 GOOD, BAD = "#3ec28f", "#ff6b6b"
 WHITE, LIGHT, GREY = "#e8ebf2", "#c3c9d6", "#9aa3b5"
 
@@ -69,8 +79,12 @@ def synergy_rows(synergy: CardSynergy | None) -> list[tuple[str, tuple[Synergy, 
     """标签下面要画的联动行：（左边的小字，这一行的联动）。没有的行不画。"""
     if synergy is None:
         return []
-    rows = [("已有", synergy.active), ("装备", synergy.items), ("海克斯", synergy.augments)]
-    return [(tag, entries) for tag, entries in rows if entries]
+    rows = zip(SYNERGY_TAGS, (synergy.active, synergy.items, synergy.augments))
+    return [(tr(tag), entries) for tag, entries in rows if entries]
+
+
+def label_width() -> int:
+    return LABEL_W_EN if i18n.is_english() else LABEL_W
 
 
 def label_height(snap: AugmentSnapshot, card: CardView | None = None, show_synergy: bool = False) -> float:
@@ -85,13 +99,14 @@ def label_height(snap: AugmentSnapshot, card: CardView | None = None, show_syner
 def label_rects(snap: AugmentSnapshot, dpr: float, show_synergy: bool = False) -> list[QRectF]:
     """每张卡的标签位置：相对游戏画面左上角的逻辑坐标，在卡片标题上方居中，底边对齐。"""
     g = snap.game_rect
+    width = label_width()
     rects = []
     for card in snap.cards:
         height = label_height(snap, card, show_synergy)
         t = card.title_rect
         cx = (t.left - g.left + t.width / 2) / dpr
         top = (t.top - g.top) / dpr
-        rects.append(QRectF(cx - LABEL_W / 2, top - height - GAP - t.height / dpr * 0.6, LABEL_W, height))
+        rects.append(QRectF(cx - width / 2, top - height - GAP - t.height / dpr * 0.6, width, height))
     return rects
 
 
@@ -99,11 +114,12 @@ def missing_rects(snap: AugmentSnapshot, dpr: float) -> list[QRectF]:
     """没认出来的卡的提示标签：和别的标签一样大，放在那张卡标题的上方。"""
     g = snap.game_rect
     height = label_height(snap)
+    width = label_width()
     rects = []
     for m in snap.missing:
         cx = (m.left - g.left + m.width / 2) / dpr
         top = (m.top - g.top) / dpr
-        rects.append(QRectF(cx - LABEL_W / 2, top - height - GAP, LABEL_W, height))
+        rects.append(QRectF(cx - width / 2, top - height - GAP, width, height))
     return rects
 
 
@@ -135,9 +151,9 @@ def row_cells(r: AugmentRating) -> tuple[tuple[str, str, bool], ...]:
     pick = (pct_text(r.pick_rate), LIGHT if plain else GREY, False)
     gain = r.gain
     if r.source == "global":
-        last = ("通用数据", GREY, True)
+        last = (tr(GLOBAL_TEXT), GREY, True)
     elif r.low_sample:
-        last = ("样本少", GREY, True)
+        last = (tr(LOW_SAMPLE_TEXT), GREY, True)
     elif gain is None:
         last = ("-", GREY, False)
     else:
@@ -145,12 +161,37 @@ def row_cells(r: AugmentRating) -> tuple[tuple[str, str, bool], ...]:
     return win, pick, last
 
 
+def stage_tag(stage: int | None) -> str:
+    """第二行右边的小字：这是第几次选择（阶段）的数据。"""
+    return tr("阶段 {stage}", stage=stage) if stage else tr("本阶段")
+
+
+def tag_width() -> float:
+    """每行右边“全阶段 / 阶段 2”小字占的宽度：中文是 TAG_W；英文（All stages、Stage 2）宽一些，按最宽的那个。"""
+    if not i18n.is_english():
+        return TAG_W
+    metrics = QFontMetricsF(QFont(FONT, 9))
+    return max(TAG_W, *(math.ceil(metrics.horizontalAdvance(t)) + 2
+                        for t in (tr("全阶段"), stage_tag(4), stage_tag(None))))
+
+
+def syn_tag_width() -> float:
+    """联动每行左边“已有 / 装备 / 海克斯”小字占的宽度：中文是 SYN_TAG_W；英文（Owned）按最宽的那个。"""
+    if not i18n.is_english():
+        return SYN_TAG_W
+    metrics = QFontMetricsF(QFont(FONT, 9))
+    return max(SYN_TAG_W, *(math.ceil(metrics.horizontalAdvance(tr(t))) + 6 for t in SYNERGY_TAGS))
+
+
 def column_edges(metrics: QFontMetrics, left: float, right: float) -> list[float]:
     """胜率、选取率、收益率三列数字的右边缘（数字靠右对齐，小数点上下对齐）。
 
     三列按最宽的数字排，剩下的空平均分到各列前面（至少留 MIN_COL_GAP）。
+    收益率那一列有时写“通用数据”“样本少”（9 号小字），英文的比数字宽，按宽的排。
     """
     widths = [metrics.horizontalAdvance(sample) for _, sample in COLUMNS]
+    small = QFontMetricsF(QFont(FONT, 9))
+    widths[-1] = max(widths[-1], *(small.horizontalAdvance(tr(t)) for t in (GLOBAL_TEXT, LOW_SAMPLE_TEXT)))
     gap = max(MIN_COL_GAP, (right - left - sum(widths)) / len(widths))
     edges, x = [], left
     for w in widths:
@@ -190,7 +231,7 @@ class AugmentOverlay(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setWindowTitle("海克斯评级")
+        self.setWindowTitle(tr("海克斯评级"))
         self._snap = AugmentSnapshot()
         self._labels: list[QRectF] = []   # 每张卡的标签在本窗口里的位置
         self._gaps: list[QRectF] = []     # 没认出来的卡的提示在本窗口里的位置
@@ -256,7 +297,7 @@ class AugmentOverlay(QWidget):
         p.drawPath(path)
         p.setPen(QColor("#9aa3b5"))
         p.setFont(QFont(FONT, 10))
-        p.drawText(rect, Qt.AlignmentFlag.AlignCenter, "这张没认出来")
+        p.drawText(rect, Qt.AlignmentFlag.AlignCenter, tr("这张没认出来"))
 
     def _paint_label(self, p: QPainter, rect: QRectF, card: CardView, is_best: bool) -> None:
         path = QPainterPath()
@@ -267,18 +308,19 @@ class AugmentOverlay(QWidget):
         p.drawPath(path)
 
         two_rows = has_stage_rows(self._snap)
-        layout = number_layout(rect.left() + NUM_LEFT, rect.right() - 8 - TAG_W - NUM_RIGHT_PAD)
+        layout = number_layout(rect.left() + NUM_LEFT, rect.right() - 8 - tag_width() - NUM_RIGHT_PAD)
         head = QRectF(rect.left(), rect.top() + PAD, rect.width(), HEAD_H)
         self._paint_head(p, head, layout[1], is_best)
         row = QRectF(rect.left(), head.bottom(), rect.width(), ROW_H)
-        self._paint_row(p, row, card.rating, "全阶段" if two_rows else "", layout)
+        self._paint_row(p, row, card.rating, tr("全阶段") if two_rows else "", layout)
         if two_rows:
             row = row.translated(0, ROW_H + 2)
-            stage = f"阶段 {self._snap.stage}" if self._snap.stage else "本阶段"
+            stage = stage_tag(self._snap.stage)
             if card.stage_rating is None:
                 p.setPen(QColor("#9aa3b5"))
                 p.setFont(QFont(FONT, 10))
-                p.drawText(row.adjusted(40, 0, -8, 0), Qt.AlignmentFlag.AlignVCenter, f"{stage}：暂无数据")
+                p.drawText(row.adjusted(40, 0, -8, 0), Qt.AlignmentFlag.AlignVCenter,
+                           tr("{stage}：暂无数据", stage=stage))
             else:
                 self._paint_row(p, row, card.stage_rating, stage, layout)
         if self.show_synergy:
@@ -291,23 +333,23 @@ class AugmentOverlay(QWidget):
         p.setPen(QPen(QColor(255, 255, 255, 40), 1))
         p.drawLine(row.topLeft() + QPointF(8, -SYN_GAP / 2), row.topRight() + QPointF(-8, -SYN_GAP / 2))
         font = QFont(FONT, 9)
-        metrics = QFontMetrics(font)
+        metrics = QFontMetricsF(font)   # 带小数的字宽：英文字母的宽度不是整像素，取整后会把放得下的名字也缩略掉
         p.setFont(font)
+        tag_w = syn_tag_width()
         for tag, entries in rows:
             p.setPen(QColor("#8a93a6"))
             p.drawText(row.adjusted(8, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter, tag)
-            x, right = row.left() + 8 + SYN_TAG_W, row.right() - 8
+            x, right = row.left() + 8 + tag_w, row.right() - 8
             for i, s in enumerate(entries):
                 value = synergy_text(s)
                 value_w = metrics.horizontalAdvance(value)
-                name_w = metrics.horizontalAdvance(s.name)
-                need = name_w + 4 + value_w
-                if x + need > right:
+                name, name_w = s.name, metrics.horizontalAdvance(s.name)
+                if x + name_w + 4 + value_w > right:
                     if i:            # 放不下第二个就不放
                         break
-                    name_w = max(0, right - x - 4 - value_w)   # 第一个放不下就把名字缩略
-                name = metrics.elidedText(s.name, Qt.TextElideMode.ElideRight, name_w)
-                name_w = metrics.horizontalAdvance(name)
+                    # 第一个放不下就把名字缩略
+                    name = metrics.elidedText(s.name, Qt.TextElideMode.ElideRight, max(0.0, right - x - 4 - value_w))
+                    name_w = metrics.horizontalAdvance(name)
                 p.setPen(QColor("#d5dae5"))
                 p.drawText(QRectF(x, row.top(), name_w + 1, row.height()), Qt.AlignmentFlag.AlignVCenter, name)
                 x += name_w + 4
@@ -322,7 +364,7 @@ class AugmentOverlay(QWidget):
         p.setPen(QColor("#8a93a6"))
         right = Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight
         for (name, _), edge in zip(COLUMNS, edges):
-            p.drawText(QRectF(edge - 60, head.top(), 60, head.height()), right, name)
+            p.drawText(QRectF(edge - 60, head.top(), 60, head.height()), right, tr(name))
         if star:
             p.setPen(QColor("#ffd166"))
             p.setFont(QFont(FONT, 10))
@@ -353,7 +395,7 @@ class AugmentOverlay(QWidget):
         if r.source == "none":
             p.setPen(QColor(GREY))
             p.setFont(number_font)
-            p.drawText(row.adjusted(TEXT_LEFT, 0, 0, 0), left, "暂无数据")
+            p.drawText(row.adjusted(TEXT_LEFT, 0, 0, 0), left, tr("暂无数据"))
             return
         small = QFont(FONT, 9)
         for (text, color, is_small), edge in zip(row_cells(r), edges):

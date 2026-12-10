@@ -13,6 +13,7 @@ from typing import Callable
 
 from aram_helper.data import AramKitClient, AramKitError
 from aram_helper.data.models import ChampionBalance, ChampionBuild
+from aram_helper.i18n import tr
 
 logger = logging.getLogger(__name__)
 
@@ -59,14 +60,13 @@ class GuideBook:
             return cached[0]
         except AramKitError as exc:
             if str(exc) != self._last_error:   # 对局中每秒都会问一次，同样的错误只记一次
-                logger.info("英雄攻略加载失败：%s", exc)
+                logger.info(tr("英雄攻略加载失败：%s"), exc)
                 self._last_error = str(exc)
             return None
 
     def _make(self, champion_id: int, version: str) -> ChampionGuide:
         info = self._aramkit.champions().get(champion_id)
-        # ARAMKit 的 title 才是英雄名（亚索），name 是称号（疾风剑豪）
-        name = (info.title or info.name) if info else f"英雄 {champion_id}"
+        name = info.display_name if info else tr("英雄 {id}", id=champion_id)
         tier = self._aramkit.champion_tier_map().get(champion_id)
         balance = self._aramkit.champion_balance(champion_id)
         build, error = None, ""
@@ -74,7 +74,7 @@ class GuideBook:
             build = self._aramkit.champion_build(champion_id)
         except AramKitError as exc:
             error = str(exc)
-            logger.info("%s 的出装数据加载失败：%s", name, exc)
+            logger.info(tr("%s 的出装数据加载失败：%s"), name, exc)
         return ChampionGuide(
             champion_id=champion_id,
             name=name,

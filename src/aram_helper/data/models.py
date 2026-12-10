@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-RARITY_LABEL = {"prismatic": "棱彩", "gold": "黄金", "silver": "白银"}
+from aram_helper.i18n import N_, tr
+
+RARITY_LABEL = {"prismatic": N_("棱彩"), "gold": N_("黄金"), "silver": N_("白银")}
 
 # 样本太少时胜率波动很大：少于这么多场的数据仍然显示，但标上“样本少”。
 # 和 ARAMKit 网站的默认设置一样（显示设置 → 低样本过滤：少于 200 场；没有场次的不算）。
@@ -31,12 +33,28 @@ class DataStatus:
 
 @dataclass(frozen=True)
 class ChampionInfo:
+    """ARAMKit 的英雄名称数据。注意 zh-CN 里 title 是英雄名（亚索）、name 是称号（疾风剑豪），
+    其他语言反过来（name 是 Yasuo、title 是 the Unforgiven）；要显示英雄名用 display_name。"""
+
     id: int
     name: str
     title: str
     slug: str
     riot_id: str
     icon: str
+    locale: str = "zh-CN"   # 这份名称是哪种语言的
+
+    @property
+    def display_name(self) -> str:
+        """英雄名：亚索 / Yasuo。"""
+        if self.locale == "zh-CN":
+            return self.title or self.name
+        return self.name or self.title
+
+    @property
+    def epithet(self) -> str:
+        """称号：疾风剑豪 / the Unforgiven。"""
+        return self.name if self.locale == "zh-CN" else self.title
 
 
 @dataclass(frozen=True)
@@ -49,7 +67,7 @@ class AugmentInfo:
 
     @property
     def rarity_label(self) -> str:
-        return RARITY_LABEL.get(self.rarity, self.rarity)
+        return tr(RARITY_LABEL[self.rarity]) if self.rarity in RARITY_LABEL else self.rarity
 
 
 @dataclass(frozen=True)
@@ -131,14 +149,14 @@ class ChampionAugments:
 # ---- 大乱斗平衡调整 -------------------------------------------------------------
 
 MODIFIER_LABEL = {
-    "damageDealt": "造成伤害",
-    "damageTaken": "承受伤害",
-    "abilityHaste": "技能急速",
-    "attackSpeed": "攻击速度",
-    "energyRegen": "能量回复",
-    "healing": "治疗效果",
-    "shielding": "护盾效果",
-    "tenacity": "韧性",
+    "damageDealt": N_("造成伤害"),
+    "damageTaken": N_("承受伤害"),
+    "abilityHaste": N_("技能急速"),
+    "attackSpeed": N_("攻击速度"),
+    "energyRegen": N_("能量回复"),
+    "healing": N_("治疗效果"),
+    "shielding": N_("护盾效果"),
+    "tenacity": N_("韧性"),
 }
 # 数值越小越好的调整（承受伤害 -10% 是加强）
 LOWER_IS_BETTER = frozenset({"damageTaken"})
@@ -154,7 +172,7 @@ class BalanceModifier:
 
     @property
     def label(self) -> str:
-        return MODIFIER_LABEL.get(self.key, self.key)
+        return tr(MODIFIER_LABEL[self.key]) if self.key in MODIFIER_LABEL else self.key
 
     @property
     def value_text(self) -> str:
@@ -193,15 +211,15 @@ class ChampionBalance:
 # ---- 召唤师技能、技能加点、出装 ------------------------------------------------
 
 ARCHETYPE_LABEL = {
-    "crit": "暴击",
-    "bruiser": "战士",
+    "crit": N_("暴击"),
+    "bruiser": N_("战士"),
     "ad": "AD",
-    "on_hit": "特效",
+    "on_hit": N_("特效"),
     "ap": "AP",
-    "tank": "坦克",
-    "lethality": "穿甲",
-    "hybrid": "混伤",
-    "utility": "功能",
+    "tank": N_("坦克"),
+    "lethality": N_("穿甲"),
+    "hybrid": N_("混伤"),
+    "utility": N_("功能"),
 }
 
 
@@ -246,7 +264,7 @@ class CoreBuild:
 
     @property
     def archetype_label(self) -> str:
-        return ARCHETYPE_LABEL.get(self.archetype, self.archetype)
+        return tr(ARCHETYPE_LABEL[self.archetype]) if self.archetype in ARCHETYPE_LABEL else self.archetype
 
     @property
     def key(self) -> tuple[str, tuple[int, ...]]:

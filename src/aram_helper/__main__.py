@@ -203,9 +203,10 @@ def main(argv: list[str] | None = None) -> int:
         from aram_helper.selftest import run as self_test
 
         return self_test()
-    from aram_helper import shortcuts
+    from aram_helper import i18n, shortcuts
 
     if shortcuts.CLI_FLAG in argv:
+        i18n.init()   # 弹出的提示框用界面的语言（命令行查询还是中文）
         return shortcuts.command_line(argv)
     parser = argparse.ArgumentParser(prog="aram-helper", description="海克斯大乱斗助手")
     sub = parser.add_subparsers(dest="cmd")

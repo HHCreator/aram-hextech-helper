@@ -10,6 +10,7 @@
   C. 新版本的使用说明.txt 被独占打开（新文件挪进来一半时出错）：挪进来的新文件拿走、旧文件挪回来，退出码 4；
   D. 下载好的新版本不完整（没有 _internal）：什么都不动，退出码 2；
   E. 不是本程序的文件夹：什么都不动，退出码 2。
+程序会把界面语言传给脚本（-Lang）：A、C、E 用中文，B、D 用英文，两种语言的提示都跑到。
 #>
 param([Parameter(Mandatory = $true)][string]$Dist)
 
@@ -87,7 +88,7 @@ $procA = Start-Process -FilePath $exeA -PassThru
 Start-Sleep -Seconds 8
 $runningA = -not $procA.HasExited
 Write-Host "程序 A 启动后在运行：$runningA"
-$codeA = Invoke-Update $appA @('-WaitPid', "$($procA.Id)", '-WaitSeconds', '3')
+$codeA = Invoke-Update $appA @('-WaitPid', "$($procA.Id)", '-WaitSeconds', '3', '-Lang', 'zh-CN')
 Check ($codeA -eq 0) "A 更新的退出码是 0（实际 $codeA）"
 if ($runningA) { Check $procA.HasExited 'A 正在运行的旧版本被关掉了' }
 Check (Test-NewReadme $appA) 'A 的使用说明.txt 换成了新版本的'
@@ -111,7 +112,7 @@ $launched | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction Silently
 $appB = New-Install 'B 旧文件被占用'
 $lock = [System.IO.File]::Open((Join-Path $appB '使用说明.txt'), 'Open', 'Read', 'None')
 try {
-    $codeB = Invoke-Update $appB @('-RetrySeconds', '2', '-NoLaunch')
+    $codeB = Invoke-Update $appB @('-RetrySeconds', '2', '-NoLaunch', '-Lang', 'en-US')
 } finally {
     $lock.Close()
 }
@@ -131,7 +132,7 @@ Check ($selfTest.ExitCode -eq 0) "B 恢复后的程序自检通过（退出码 $
 $appC = New-Install 'C 新文件被占用'
 $lock = [System.IO.File]::Open((Join-Path $appC '_update\new\使用说明.txt'), 'Open', 'Read', 'None')
 try {
-    $codeC = Invoke-Update $appC @('-RetrySeconds', '2', '-NoLaunch')
+    $codeC = Invoke-Update $appC @('-RetrySeconds', '2', '-NoLaunch', '-Lang', 'zh-CN')
 } finally {
     $lock.Close()
 }
@@ -145,7 +146,7 @@ Check (Test-In $appC '我的笔记.txt') 'C 用户自己的文件留着'
 # ---- D：新版本不完整：什么都不动 ----
 $appD = New-Install 'D 新版本不完整'
 Remove-Item -LiteralPath (Join-Path $appD '_update\new\_internal') -Recurse -Force
-$codeD = Invoke-Update $appD @('-NoLaunch')
+$codeD = Invoke-Update $appD @('-NoLaunch', '-Lang', 'en-US')
 Check ($codeD -eq 2) "D 新版本不完整时退出码是 2（实际 $codeD）"
 Check (-not (Test-NewReadme $appD)) 'D 的使用说明.txt 没动'
 Check (Test-In $appD $OldMark) 'D 的 _internal 没动'
@@ -157,7 +158,7 @@ New-Item -ItemType Directory -Force -Path $stranger | Out-Null
 Set-Content -LiteralPath (Join-Path $stranger 'keep.txt') -Value 'x'
 New-Item -ItemType Directory -Force -Path (Join-Path $stranger '_update') | Out-Null
 Copy-Item -LiteralPath $Dist -Destination (Join-Path $stranger '_update\new') -Recurse
-$codeE = Invoke-Update $stranger @('-NoLaunch')
+$codeE = Invoke-Update $stranger @('-NoLaunch', '-Lang', 'zh-CN')
 Check ($codeE -eq 2) "E 不是本程序的文件夹时退出码是 2（实际 $codeE）"
 Check (Test-In $stranger 'keep.txt') 'E 里的文件没被动'
 Check (-not (Test-In $stranger 'AramHexHelper.exe')) 'E 里没有放进程序文件'

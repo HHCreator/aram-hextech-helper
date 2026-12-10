@@ -27,6 +27,8 @@ from typing import Any, Iterator, Protocol
 
 from PIL import Image
 
+from aram_helper.i18n import tr
+
 logger = logging.getLogger(__name__)
 
 
@@ -157,7 +159,7 @@ class RapidOcrEngine:
         try:
             from rapidocr_onnxruntime import RapidOCR
         except ImportError as exc:
-            raise OcrUnavailable("没有安装 rapidocr_onnxruntime") from exc
+            raise OcrUnavailable(tr("没有安装 rapidocr_onnxruntime")) from exc
         if tuned:
             limit_opencv_threads()
             with _tuned_rapidocr(RapidOCR):
@@ -189,10 +191,10 @@ class WinRtOcrEngine:
             from winrt.windows.globalization import Language
             from winrt.windows.media.ocr import OcrEngine as _WinOcr
         except ImportError as exc:
-            raise OcrUnavailable("没有安装 winrt 相关包（pip install .[winrt]）") from exc
+            raise OcrUnavailable(tr("没有安装 winrt 相关包（pip install .[winrt]）")) from exc
         engine = _WinOcr.try_create_from_language(Language(language))
         if engine is None:
-            raise OcrUnavailable("Windows 没有中文 OCR 语言包：设置 → 时间和语言 → 语言 → 添加中文（简体）")
+            raise OcrUnavailable(tr("Windows 没有中文 OCR 语言包：设置 → 时间和语言 → 语言 → 添加中文（简体）"))
         self._engine = engine
         self._loop = asyncio.new_event_loop()
 
@@ -237,8 +239,8 @@ def create_engine(preferred: str | None = None) -> OcrEngine:
     for factory in order:
         try:
             engine = factory()
-            logger.info("OCR 引擎：%s", engine.name)
+            logger.info(tr("OCR 引擎：%s"), engine.name)
             return engine
         except OcrUnavailable as exc:
             errors.append(str(exc))
-    raise OcrUnavailable("；".join(errors))
+    raise OcrUnavailable(tr("；").join(errors))

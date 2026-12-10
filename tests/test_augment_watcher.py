@@ -136,10 +136,10 @@ def env(fake):
     state = {"window": GameWindow(GAME, True), "now": 0.0, "live": live, "cursor": None}
     engine, grabber = FakeEngine(), FakeGrabber()
 
-    def build(make_engine=lambda: engine, live_key="Yasuo", executor=None):
+    def build(make_engine=lambda: engine, live_key="Yasuo", executor=None, locale="zh-CN"):
         live.key = live_key
         return AugmentWatcher(
-            fake.client(),
+            fake.client(locale=locale),
             find_window=lambda: state["window"],
             make_grabber=lambda: grabber,
             make_engine=make_engine,
@@ -264,6 +264,30 @@ def test_simplified_chinese_game_does_not_download_other_names(env, fake):
     engine.lines = [title("弹跳蜜蜂", 0.3), title("风语者的祝福", 0.5)]
     assert build().poll(champion_hint=157, locale="zh_CN").visible
     assert not any("/en-US/" in p or "/zh-TW/" in p for p in fake.requests)
+
+
+def test_english_interface_shows_english_names_for_a_chinese_game(env, fake):
+    """英文界面：卡上显示英文名称；游戏是中文的，也照样认得出中文标题。"""
+    state, engine, grabber, build = env
+    engine.lines = [title("弹跳蜜蜂", 0.3), title("风语者的祝福", 0.5)]
+    snap = build(locale="en-US").poll(champion_hint=157, locale="zh_CN")
+    assert [c.rating.augment.name for c in snap.cards] == ["Bouncing Bees", "Windspeaker's Blessing"]
+    assert snap.champion_name == "Yasuo"
+    assert not any("/zh-TW/" in p for p in fake.requests)
+
+
+def test_english_interface_and_english_game_need_no_other_names(env, fake):
+    state, engine, grabber, build = env
+    engine.lines = [title("Bouncing Bees", 0.3), title("Windspeaker's Blessing", 0.5)]
+    assert build(locale="en-US").poll(champion_hint=157, locale="en_US").visible
+    assert not any("/zh-CN/resources/augments" in p or "/zh-TW/" in p for p in fake.requests)
+
+
+def test_english_interface_with_unknown_game_language_tries_chinese_too(env):
+    state, engine, grabber, build = env
+    engine.lines = [title("弹跳蜜蜂", 0.3), title("風語者的祝福", 0.5)]
+    snap = build(locale="en-US").poll(champion_hint=157, locale="")
+    assert [c.rating.augment.id for c in snap.cards] == [3048, 1095]
 
 
 def test_unreadable_language_is_explained(env):

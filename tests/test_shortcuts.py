@@ -73,6 +73,45 @@ def test_link_to_another_copy_is_other_and_gets_replaced(places, tmp_path):
     assert Shortcuts(old, folders, from_shortcut=False).state(DESKTOP) == OTHER
 
 
+@pytest.fixture
+def english():
+    from aram_helper import i18n
+
+    i18n.set_language(i18n.EN)
+    yield
+    i18n.set_language(i18n.ZH)
+
+
+def test_english_interface_uses_english_name(places, english):
+    exe, folders = places
+    s = make(places)
+    link = s.create(DESKTOP)
+    assert link == folders[DESKTOP] / "ARAM Mayhem Helper.lnk"
+    assert s.state(DESKTOP) == OURS
+    assert not os.path.lexists(folders[DESKTOP] / LINK_NAME)
+
+
+def test_shortcut_made_in_the_other_language_still_counts(places):
+    """换过语言：原来的中文名字快捷方式指向这里，就算已经有了；删的时候两个名字都删。"""
+    from aram_helper import i18n
+
+    exe, folders = places
+    s = make(places)
+    zh_link = s.create(DESKTOP)
+    i18n.set_language(i18n.EN)
+    try:
+        assert s.state(DESKTOP) == OURS and not s.should_offer()
+        assert s.create(DESKTOP) == zh_link            # 不再多建一个英文名字的
+        en_link = folders[DESKTOP] / shortcuts.LINK_NAMES[i18n.EN]
+        from PySide6.QtCore import QFile
+
+        assert QFile.link(str(exe), str(en_link))      # 两个名字都有
+        assert s.remove(DESKTOP) is True
+        assert not os.path.lexists(zh_link) and not os.path.lexists(en_link)
+    finally:
+        i18n.set_language(i18n.ZH)
+
+
 def test_offer_only_when_there_is_no_way_to_open_it_yet(places):
     s = make(places)
     assert s.should_offer()

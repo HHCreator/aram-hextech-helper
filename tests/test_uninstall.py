@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from aram_helper import uninstall
+from aram_helper import i18n, uninstall
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "src" / "aram_helper" / "assets" / "uninstall.ps1"
@@ -82,6 +82,22 @@ def test_command_waits_for_app_and_skips_question(tmp_path):
     assert cmd[cmd.index("-WaitPid") + 1] == "1234"
     assert "-Yes" in cmd and "-CleanupScript" in cmd
     assert "-Silent" not in cmd   # 结果要弹窗告诉用户
+    assert cmd[cmd.index("-Lang") + 1] == i18n.language()   # 用程序现在的界面语言
+
+
+def test_command_passes_the_interface_language(tmp_path, monkeypatch):
+    monkeypatch.setattr(i18n, "_current", i18n.EN)
+    cmd = uninstall.command(tmp_path / "u.ps1", Path(r"C:\Games\AramHexHelper"), 1234, "ps.exe")
+    assert cmd[cmd.index("-Lang") + 1] == "en-US"
+
+
+def test_command_matches_the_script_parameters(tmp_path):
+    text = SCRIPT.read_text(encoding="utf-8-sig")
+    params = set(re.findall(r"\$(\w+)", re.search(r"param\((.*?)\n\)", text, re.S).group(1)))
+    cmd = uninstall.command(tmp_path / "u.ps1", Path(r"C:\Games\AramHexHelper"), 1234, "ps.exe")
+    for arg in cmd[cmd.index("-File") + 2:]:
+        if arg.startswith("-"):
+            assert arg[1:] in params, arg
 
 
 def test_launch_copies_script_to_temp_and_starts_outside_app_folder(tmp_path, monkeypatch):
