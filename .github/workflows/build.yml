@@ -1,8 +1,9 @@
 name: Build Windows app
 
-# 每次推送和 PR 都打包一次，并在 Windows 上运行 exe 自检、实际跑一遍卸载；
+# 每次推送和 PR 都打包一次，并在 Windows 上运行 exe 自检、实际跑一遍在线更新和卸载；
 # 推送 v 开头的标签（例如 v0.2.0）时，另外发布到 GitHub Releases
-# （zip 里有 exe、创建快捷方式.bat、卸载.bat、使用说明.txt；有 docs/releases/<标签>.md 时用它当发布说明）。
+# （zip 里有 exe、创建快捷方式.bat、卸载.bat、使用说明.txt；有 docs/releases/<标签>.md 时用它当发布说明；
+# zip 旁边再放一个 <zip>.sha256，程序里的“检查更新”下载后会核对它）。
 #
 # 代码签名（SignPath Foundation，免费给开源项目用）：仓库设置了 Actions 变量 SIGNPATH_PROJECT_SLUG 以后，
 # 推送标签时先把 AramHexHelper.exe 交给 SignPath 签名（要在 SignPath 网页上手动批准），发布的 zip 里就是签过名的 exe。
@@ -60,6 +61,10 @@ jobs:
           if ($info.ProductName -ne 'ARAM Hextech Helper') { throw "ProductName is '$($info.ProductName)'" }
           if ($info.ProductVersion -ne $version) { throw "ProductVersion is '$($info.ProductVersion)', expected '$version'" }
           if ($info.FileVersion -ne $version) { throw "FileVersion is '$($info.FileVersion)', expected '$version'" }
+      - name: Test online update script
+        # 在带中文、空格、括号的路径里真的换一次文件：成功、文件被占用时恢复旧版本、新版本不完整时什么都不动
+        shell: pwsh
+        run: ./packaging/test_update.ps1 -Dist dist/AramHexHelper
       - name: Test shortcuts and uninstaller
         # 在带中文、空格、括号的路径里真的跑一遍“创建快捷方式.bat”“卸载.bat”和程序里的卸载方式
         shell: pwsh
@@ -185,6 +190,9 @@ jobs:
         run: |
           zip="AramHexHelper-${GITHUB_REF_NAME}-win64.zip"
           notes="docs/releases/${GITHUB_REF_NAME}.md"
+          # 校验文件：程序里的“检查更新”下载后会核对它（还会核对 GitHub 自己给每个文件算的 SHA256），也方便手动核对
+          sha=$(sha256sum "$zip" | cut -d' ' -f1)
+          printf '%s  %s\n' "$sha" "$zip" > "$zip.sha256"
           # 下载页要写明代码签名政策（Code signing policy），签过名的版本再加上 SignPath 要求的署名
           policy="https://github.com/${GITHUB_REPOSITORY}/blob/main/docs/CODE_SIGNING_POLICY.md"
           {
@@ -193,7 +201,10 @@ jobs:
             if [ "$SIGNED" = "true" ]; then
               echo "AramHexHelper.exe 已数字签名，发布者显示为 SignPath Foundation。"
               echo "Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)."
+              echo
             fi
+            echo "SHA256（$zip）：\`$sha\`"
+            echo
             echo "代码签名政策 / [Code signing policy]($policy)"
           } > footer.md
           if [ -f "$notes" ]; then
@@ -204,11 +215,11 @@ jobs:
           fi
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # 已经发布过（把标签挪到新的提交上重新发布）：换掉 zip，发布说明也换成新的
-            gh release upload "$GITHUB_REF_NAME" "$zip" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$GITHUB_REF_NAME" "$zip" "$zip.sha256" --clobber --repo "$GITHUB_REPOSITORY"
             if [ -f "$notes" ]; then
               gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
             fi
           else
-            gh release create "$GITHUB_REF_NAME" "$zip" --repo "$GITHUB_REPOSITORY" \
+            gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" --repo "$GITHUB_REPOSITORY" \
               --title "海克斯大乱斗助手 $GITHUB_REF_NAME" "${notes_args[@]}"
           fi

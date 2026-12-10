@@ -1,4 +1,4 @@
-"""主窗口：在任务栏里显示，看各环节的状态、开关小窗、建快捷方式、导出或复制诊断信息、卸载。
+"""主窗口：在任务栏里显示，看各环节的状态、开关小窗、建快捷方式、导出或复制诊断信息、检查更新、卸载。
 
 最小化或点关闭都会收进托盘，程序继续在后台运行；从托盘菜单“退出”才真正关掉。
 桌面和开始菜单里都还没有快捷方式时，顶上提示一次“创建桌面快捷方式”（点 × 这次不再提示，不记到硬盘上）。
@@ -48,6 +48,11 @@ STYLE = """
 QWidget { font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif; font-size: 13px; }
 #appTitle { font-size: 18px; font-weight: bold; }
 #version { color: #7a8194; }
+#version[updated="true"] { color: #1f9d55; }
+#updateButton { border: none; background: transparent; color: #2a6fd6; padding: 0 4px; }
+#updateButton:hover { text-decoration: underline; }
+#updateButton:disabled { color: #7a8194; }
+#updateButton[highlight="true"] { color: #1f9d55; font-weight: bold; }
 QGroupBox { font-weight: bold; margin-top: 8px; }
 QGroupBox QLabel, QGroupBox QCheckBox { font-weight: normal; }
 #fieldName { color: #7a8194; }
@@ -82,6 +87,7 @@ class MainWindow(QWidget):
     quit_requested = Signal()
     uninstall_requested = Signal()
     shortcut_toggled = Signal(str, bool)   # (DESKTOP / START_MENU, 要不要)
+    check_update_requested = Signal()
     shown = Signal()
 
     def __init__(self) -> None:
@@ -113,11 +119,18 @@ class MainWindow(QWidget):
         logo.setPixmap(app_icon().pixmap(40, 40))
         title = QLabel("海克斯大乱斗助手")
         title.setObjectName("appTitle")
-        version = QLabel(f"v{__version__}")
-        version.setObjectName("version")
+        self.version_label = QLabel(f"v{__version__}")
+        self.version_label.setObjectName("version")
+        # 只在点的时候联网问 GitHub（见 ui/updater.py）
+        self.update_button = QPushButton("检查更新")
+        self.update_button.setObjectName("updateButton")
+        self.update_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_button.setToolTip("看看 GitHub 上有没有新版本（只在点的时候联网）")
+        self.update_button.clicked.connect(self.check_update_requested.emit)
         header.addWidget(logo)
         header.addWidget(title)
-        header.addWidget(version, 0, Qt.AlignmentFlag.AlignBottom)
+        header.addWidget(self.version_label, 0, Qt.AlignmentFlag.AlignBottom)
+        header.addWidget(self.update_button, 0, Qt.AlignmentFlag.AlignBottom)
         header.addStretch(1)
         root.addLayout(header)
 
@@ -240,6 +253,24 @@ class MainWindow(QWidget):
             box.blockSignals(True)
             box.setChecked(value)
             box.blockSignals(False)
+
+    # ---- 更新 -----------------------------------------------------------
+
+    def set_update_button(self, text: str, tooltip: str, highlight: bool, enabled: bool = True) -> None:
+        self.update_button.setText(text)
+        self.update_button.setToolTip(tooltip)
+        self.update_button.setEnabled(enabled)
+        if self.update_button.property("highlight") != highlight:
+            self.update_button.setProperty("highlight", highlight)
+            self.update_button.style().unpolish(self.update_button)
+            self.update_button.style().polish(self.update_button)
+
+    def show_updated(self, from_version: str) -> None:
+        """刚由更新脚本打开：版本号旁边写一句“已从 vX 更新”。"""
+        self.version_label.setText(f"v{__version__}（已从 v{from_version} 更新）")
+        self.version_label.setProperty("updated", True)
+        self.version_label.style().unpolish(self.version_label)
+        self.version_label.style().polish(self.version_label)
 
     # ---- 快捷方式 -------------------------------------------------------
 
