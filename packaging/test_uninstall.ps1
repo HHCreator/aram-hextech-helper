@@ -216,6 +216,9 @@ Check (-not (Test-Path -LiteralPath $ourStartLink)) '删掉了程序建的开始
 # ---- B：文件夹里有用户自己的文件，从程序里卸载（-WaitPid，程序不退出时脚本会把它关掉） ----
 $notes = Join-Path $appB '我的笔记.txt'
 Set-Content -LiteralPath $notes -Value 'keep me'
+# 在线更新没弄完时留下的文件夹，也要删掉
+New-Item -ItemType Directory -Force -Path (Join-Path $appB '_update\new') | Out-Null
+Set-Content -LiteralPath (Join-Path $appB '_update\new\x.txt') -Value 'x'
 $procB = Start-Process -FilePath $exeB -PassThru
 Start-Sleep -Seconds 8
 $runningB = -not $procB.HasExited
@@ -225,7 +228,7 @@ Copy-Item -LiteralPath (Join-Path $appB '_internal\aram_helper\assets\uninstall.
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tempScript -AppDir $appB -WaitPid $procB.Id -Yes -Silent -CleanupScript
 Check ($LASTEXITCODE -eq 0) "B 卸载退出码是 0（实际 $LASTEXITCODE）"
 if ($runningB) { Check $procB.HasExited '程序 B 被关掉了' }
-foreach ($name in 'AramHexHelper.exe', '_internal', '创建快捷方式.bat', '卸载.bat', '使用说明.txt') {
+foreach ($name in 'AramHexHelper.exe', '_internal', '创建快捷方式.bat', '卸载.bat', '使用说明.txt', '_update') {
     Check (-not (Test-Path -LiteralPath (Join-Path $appB $name))) "B 里的 $name 被删掉了"
 }
 Check (Test-Path -LiteralPath $notes) '用户自己的文件留着'

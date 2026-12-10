@@ -3,8 +3,8 @@
 
 只清理当前用户下属于本程序的东西，不需要管理员权限，不碰英雄联盟的任何文件：
   1. 关掉从这个文件夹运行的助手；
-  2. 删除程序文件（AramHexHelper.exe、_internal 文件夹、创建快捷方式.bat、卸载.bat、使用说明.txt），
-     文件夹空了再把文件夹删掉；文件夹里不认识的文件一律不删；
+  2. 删除程序文件（AramHexHelper.exe、_internal 文件夹、创建快捷方式.bat、卸载.bat、使用说明.txt，
+     以及在线更新没弄完时留下的 _update 文件夹），文件夹空了再把文件夹删掉；文件夹里不认识的文件一律不删；
   3. 清理 Windows 自动记下的、只和本程序有关的记录：托盘图标设置、通知设置、程序名称缓存、
      兼容性记录、使用记录，以及指向已删除程序的快捷方式（包括程序里创建的桌面、开始菜单快捷方式）和开机启动项。
 你导出的诊断文件不会删除（它们在你自己选的位置）。
@@ -174,6 +174,8 @@ if ($HasInternal) {
 foreach ($name in $OwnFiles) {
     if ($name -ne $ExeName) { Remove-WithRetry (Join-Path $AppDir $name) }
 }
+# 在线更新用的文件夹（下载的新版本、换下来的旧版本），更新完会自己删掉；没弄完时可能还在
+Remove-WithRetry (Join-Path $AppDir '_update')
 
 $LeftInFolder = @()
 if (Remove-IfEmpty $AppDir) {

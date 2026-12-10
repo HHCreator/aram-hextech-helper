@@ -10,6 +10,7 @@
 - 同一时间只运行一个：再次双击时，把已经在运行的那个主窗口叫出来。
 - 主窗口和托盘菜单里有“卸载…”：确认后交给卸载脚本，程序退出，脚本删掉程序文件（见 uninstall.py）。
 - 主窗口和托盘菜单里可以在桌面、开始菜单放快捷方式（见 shortcuts.py）；都还没有时主窗口顶上提示一次。
+- 主窗口标题旁边和托盘菜单里有“检查更新”：只在点的时候问 GitHub，有新版本可以直接更新（见 ui/updater.py、update.py）。
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ import hashlib
 import logging
 import os
 import sys
+import threading
 import time
 
 from PySide6.QtCore import QMetaObject, QObject, Qt, QThread, QTimer, Signal, Slot
@@ -27,7 +29,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from aram_helper import shortcuts, uninstall
+from aram_helper import __version__, shortcuts, uninstall, update
 from aram_helper.data import AramKitClient
 from aram_helper.priority import yield_to_game
 from aram_helper.game.augment_watcher import AugmentSnapshot, AugmentWatcher
@@ -36,6 +38,7 @@ from aram_helper.ui.augment_overlay import AugmentOverlay
 from aram_helper.ui.icon import app_icon
 from aram_helper.ui.main_window import MainWindow
 from aram_helper.ui.tier_window import TierWindow
+from aram_helper.ui.updater import UpdateController
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +50,8 @@ IDLE_TICK_MS = 1000
 LCU_POLL_S = 1.0
 # 定时器不是分毫不差（可能早几十毫秒），留点余量，免得每秒一次变成每两秒一次
 POLL_SLACK_S = 0.1
+# 刚更新完时，等更新脚本删 _update 删一会儿，再看一眼有没有删干净
+UPDATE_CLEANUP_DELAY_S = 20
 APP_NAME = "海克斯大乱斗助手"
 
 
@@ -245,6 +250,11 @@ class HelperApp(QObject):
         self.shortcuts = shortcuts.Shortcuts.for_this_app()
         self.main.shortcut_toggled.connect(self.set_shortcut)
         self.main.shown.connect(self.refresh_shortcuts)
+        # 检查更新
+        self.updater = UpdateController(self.main)
+        self.main.check_update_requested.connect(lambda: self.updater.check())
+        self.updater.button_changed.connect(self.main.set_update_button)
+        self.updater.quit_requested.connect(self.quit)
 
         self._phase = ""
         self._snap: Snapshot | None = None
@@ -300,6 +310,8 @@ class HelperApp(QObject):
             self._link_actions[place] = action
         self._links_menu = links
         menu.aboutToShow.connect(self.refresh_shortcuts)
+        self._update_action = QAction("检查更新…", menu)
+        self._update_action.triggered.connect(self.check_update_from_tray)
         uninstall_action = QAction("卸载…", menu)
         uninstall_action.triggered.connect(self.uninstall)
         quit_action = QAction("退出", menu)
@@ -313,6 +325,7 @@ class HelperApp(QObject):
         menu.addAction(self._synergy_action)
         menu.addSeparator()
         self._links_menu_action = menu.addMenu(links)
+        menu.addAction(self._update_action)
         menu.addAction(uninstall_action)
         menu.addAction(quit_action)
         tray.setContextMenu(menu)
@@ -459,6 +472,28 @@ class HelperApp(QObject):
         self.refresh_shortcuts()
         return ok
 
+    # ---- 更新 -----------------------------------------------------------
+
+    @Slot()
+    def check_update_from_tray(self) -> None:
+        """托盘菜单“检查更新…”：先把主窗口叫出来，结果和更新进度都显示在它上面。"""
+        self.main.show_normal()
+        self.updater.check()
+
+    def show_updated(self, from_version: str) -> None:
+        """由更新脚本打开的新版本：告诉用户已经更新好了，过一会儿再看看 _update 删干净没有。"""
+        logger.info("已从 v%s 更新到 v%s", from_version, __version__)
+        self.main.show_updated(from_version)
+        if self.tray is not None:
+            self.tray.showMessage(APP_NAME, f"已更新到 v{__version__}", app_icon(), 4000)
+        folder = self.app_folder()
+        if folder is not None:
+            def later() -> None:
+                time.sleep(UPDATE_CLEANUP_DELAY_S)
+                if not self.updater.installing:   # 这期间用户又点了更新：那是新的 _update，不能删
+                    update.clean(folder)
+            threading.Thread(target=later, name="update-cleanup", daemon=True).start()
+
     # ---- 卸载 -----------------------------------------------------------
 
     def _confirm(self, title: str, text: str) -> bool:
@@ -529,6 +564,7 @@ class HelperApp(QObject):
 def run() -> int:
     # 打包成窗口程序时没有控制台（入口已经把 stdout/stderr 换成了空设备）
     has_console = not getattr(sys, "frozen", False)
+    updated_from = update.take_updated_from()   # 由更新脚本打开时，更新前的版本号
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setWindowIcon(app_icon())
@@ -547,6 +583,8 @@ def run() -> int:
     applied = yield_to_game()
     if applied:
         logger.info("已设为%s：游戏要用 CPU 时先让游戏用", "、".join(applied))
+    if updated_from:
+        helper.show_updated(updated_from)
 
     def on_connection() -> None:
         while server.hasPendingConnections():
