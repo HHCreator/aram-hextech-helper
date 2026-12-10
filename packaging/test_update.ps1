@@ -175,3 +175,5 @@ if ($failures.Count -gt 0) {
     exit 1
 }
 Write-Host "`n更新测试全部通过"
+# 上面故意跑过退出码不是 0 的更新脚本（D、E），$LASTEXITCODE 还是 2；明确返回 0，不然 Actions 会当成失败
+exit 0
