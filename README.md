@@ -10,13 +10,15 @@
 
 数据来自 [ARAMKit](https://aramkit.cn/zh-CN)（英文站 [aramkit.com](https://aramkit.com/en-US) 是同一份数据）。本项目不是 Riot Games、腾讯或 ARAMKit 的官方产品。
 
+**下载页：<https://hhcreator.github.io/aram-hextech-helper/>**（下载最新版本、看安装说明、[反馈 Bug](https://hhcreator.github.io/aram-hextech-helper/#feedback)）
+
 ## 安全原则
 
 只读、不改文件、不碰游戏内存、不需要管理员权限。详见 [docs/SAFETY.md](docs/SAFETY.md)。
 
 ## 下载使用
 
-1. 到 [Releases](https://github.com/HHCreator/aram-hextech-helper/releases/latest) 下载最新的 `AramHexHelper-版本号-win64.zip`
+1. 到 [下载页](https://hhcreator.github.io/aram-hextech-helper/) 或 [Releases](https://github.com/HHCreator/aram-hextech-helper/releases/latest) 下载最新的 `AramHexHelper-版本号-win64.zip`
    （想试还没发布的最新改动，可以在 [Actions](https://github.com/HHCreator/aram-hextech-helper/actions/workflows/build.yml) 里点开最新一次成功的构建，下载 `AramHexHelper-win64`，需要登录 GitHub）。
 2. 解压到任意文件夹，双击里面的 `AramHexHelper.exe`。不需要安装 Python，也不需要管理员权限。同一个文件夹里还有 `使用说明.txt`、`创建快捷方式.bat` 和 `卸载.bat`。
    想以后不用再打开这个文件夹：第一次打开时主窗口顶上会提示“创建桌面快捷方式”，点一下就行；也可以双击 `创建快捷方式.bat`，在桌面和开始菜单各放一个“海克斯大乱斗助手”。
@@ -102,6 +104,10 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 只动当前用户自己的东西，不需要管理员权限；不碰英雄联盟的任何文件，也不删你导出的诊断文件。下载的 zip 压缩包可以自己删掉；固定到任务栏的图标右键“取消固定”。
 
+## 反馈问题
+
+在[下载页的“反馈 Bug”](https://hhcreator.github.io/aram-hextech-helper/#feedback)写几句话，点“去 GitHub 提交”，会打开一个填好的 GitHub Issue；把主窗口“导出诊断文件”保存的文件拖进“诊断文件和截图”一栏，再点 Create 提交就行（需要 GitHub 账号，反馈是公开的）。也可以直接在 [Issues](https://github.com/HHCreator/aram-hextech-helper/issues/new/choose) 里选“反馈 Bug”或“功能建议”。
+
 ## English
 
 ARAM Mayhem Helper is a small Windows tool for League of Legends ARAM: Mayhem, using data from [ARAMKit](https://aramkit.com/en-US). It is not an official product of Riot Games, Tencent or ARAMKit.
@@ -110,10 +116,11 @@ ARAM Mayhem Helper is a small Windows tool for League of Legends ARAM: Mayhem, u
 - **In game**: a small window with your champion's skill order and build (starter items, core items, boots, later items with win / pick / lift), and more builds to choose from.
 - **Augment pick screen**: reads the cards on screen and shows, above each card, the rating, win rate, pick rate and lift for your champion (all stages and this pick), plus synergies with your items and augments.
 
-Download the latest `AramHexHelper-<version>-win64.zip` from [Releases](https://github.com/HHCreator/aram-hextech-helper/releases/latest), unzip it anywhere and double-click `AramHexHelper.exe`. No installation and no administrator rights needed. If Windows says "Windows protected your PC", click "More info" and then "Run anyway". Set the game's window mode to **Borderless** so the ratings can show on top of the game.
+Download the latest `AramHexHelper-<version>-win64.zip` from the [website](https://hhcreator.github.io/aram-hextech-helper/?lang=en) or [Releases](https://github.com/HHCreator/aram-hextech-helper/releases/latest), unzip it anywhere and double-click `AramHexHelper.exe`. No installation and no administrator rights needed. If Windows says "Windows protected your PC", click "More info" and then "Run anyway". Set the game's window mode to **Borderless** so the ratings can show on top of the game.
 
 - **Language**: pick "中文" or "English" in the top-right corner of the main window (or the tray menu "语言 / Language"); the helper restarts in that language. The first time, it follows the Windows display language. Champion, augment and item names come from ARAMKit's English data. The files next to the exe keep their Chinese names: `创建快捷方式.bat` creates desktop / Start menu shortcuts, `卸载.bat` uninstalls, and `使用说明.txt` is the read me (with an English part).
 - **Updates**: "Check for updates" next to the main window title; "Update now" downloads, verifies (SHA256) and test-runs the new version before swapping it in, and restores the old one if anything fails. GitHub is only contacted when you click.
+- **Bugs**: use "Report a bug" on the [website](https://hhcreator.github.io/aram-hextech-helper/?lang=en#feedback); it opens a pre-filled GitHub issue, where you drop the file from "Export diagnostics" (needs a GitHub account; issues are public).
 - **Safety**: read-only. It only uses the client's local interfaces and screenshots of the game (kept in memory), never changes game files, never touches game memory and needs no administrator rights. It writes nothing to disk unless you ask (shortcuts, an update, and one registry value with your language choice, `HKCU\Software\AramHexHelper`, removed on uninstall). Details (in Chinese): [docs/SAFETY.md](docs/SAFETY.md).
 
 ![Main window (English)](docs/images/main-window-preview-en.png)
@@ -185,8 +192,20 @@ dist\AramHexHelper\AramHexHelper.exe --self-test   # 检查界面和文字识别
 GitHub Actions 会在每次推送时自动打包，并在 Windows 上跑自检、一遍真实的在线更新换文件（成功、文件被占用时恢复旧版本）和一遍真实的卸载（[build.yml](.github/workflows/build.yml)、[test_update.ps1](packaging/test_update.ps1)、[test_uninstall.ps1](packaging/test_uninstall.ps1)）。
 Actions 打包时用 [packaging/build-constraints.txt](packaging/build-constraints.txt) 固定依赖版本，同一份源码每次打出来的 exe 用的库都一样；本地打包不受影响。
 
-发布新版本：先把 `src/aram_helper/__init__.py` 和 `pyproject.toml` 里的版本号改好，写好 `docs/releases/v版本号.md`（发布说明），合并到 main 后推送同名标签（例如 `v0.2.0`），就会自动打包 zip 并发布到 Releases（旁边附一个 `.sha256` 校验文件，发布说明末尾也写着 SHA256；程序里的“检查更新”会核对它）。标签和程序版本号不一致时不会发布。
+发布新版本：先把 `src/aram_helper/__init__.py` 和 `pyproject.toml` 里的版本号改好，写好 `docs/releases/v版本号.md`（发布说明），合并到 main 后推送同名标签（例如 `v0.2.0`），就会自动打包 zip 并发布到 Releases（旁边附一个 `.sha256` 校验文件，发布说明末尾也写着 SHA256；程序里的“检查更新”会核对它）。标签和程序版本号不一致时不会发布。发布完成后下载页会自动换成新版本。
 设置好 SignPath 以后，推送标签时 exe 会先交给 SignPath 签名，要在 SignPath 网页上批准后才发布，见 [docs/SIGNPATH-SETUP.md](docs/SIGNPATH-SETUP.md)。
+
+### 下载页
+
+下载页 <https://hhcreator.github.io/aram-hextech-helper/> 的源文件在 [site/](site/)：纯 HTML / CSS / JS，不用任何外部库或字体，每段文字都有中文和英文两份（`data-lang="zh"` / `data-lang="en"`）。[tools/build_site.py](tools/build_site.py) 把它和 `docs/images` 里用到的截图、程序图标放进 `_site/`，并把最新发布的版本号、下载地址、大小、SHA256 和发布说明写进网页；网页打开后还会再问一次 GitHub，以防没来得及重新生成。本地预览：
+
+```powershell
+py tools\build_site.py --offline      # 不联网；去掉 --offline 会问 GitHub 最新版本
+py -m http.server 8000 -d _site       # 打开 http://localhost:8000
+```
+
+[pages.yml](.github/workflows/pages.yml) 在 main 上网页有改动、以及推送版本标签的构建跑完（新版本发布）后自动发布到 GitHub Pages，也可以在 Actions 里手动运行。第一次用之前要在仓库 Settings → Pages 里把 Source 选成“GitHub Actions”；还没设时只生成网页、不发布，运行结果里会提示怎么设，设好后在 Actions 里重新运行 Website。
+“反馈 Bug”表单拼成 GitHub 新建 Issue 的链接，字段名就是 [.github/ISSUE_TEMPLATE/bug_report.yml](.github/ISSUE_TEMPLATE/bug_report.yml) 里的 id，改一边要改另一边（[tests/test_site.py](tests/test_site.py) 会检查）。
 
 ## 参考
 

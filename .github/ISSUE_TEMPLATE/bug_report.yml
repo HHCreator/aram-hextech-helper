@@ -1,0 +1,45 @@
+# 反馈 Bug 用的表单。下载页（site/index.html）的“反馈 Bug”表单会带着内容打开它：
+# 下面每一项的 id 就是网页链接里的参数名（只有 input / textarea 能这样预先填好），改 id 时网页也要一起改，
+# tests/test_site.py 会检查两边对得上。
+name: 反馈 Bug / Bug report
+description: 程序出错、海克斯认不出来、数据显示不对…… / Something is broken or wrong
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        谢谢反馈！先在助手主窗口点 **导出诊断文件**，再把保存的 zip（或 txt）拖进下面的“诊断文件”框，一般就能看出问题在哪。
+        Thanks! Click **Export diagnostics** in the helper's main window, then drag the saved zip (or txt) into the "Diagnostics" box below.
+  - type: input
+    id: version
+    attributes:
+      label: 助手版本 / Helper version
+      description: 主窗口标题旁边的版本号 / Shown next to the main window title
+      placeholder: v0.4.0
+    validations:
+      required: true
+  - type: input
+    id: area
+    attributes:
+      label: 出问题的地方 / Where
+      placeholder: 选人小窗 / 对局中小窗 / 海克斯评级 / 检查更新 / 安装、卸载 / 其他
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 出了什么问题 / What happened
+      description: 看到了什么，本来应该是什么样 / What you saw, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 什么时候出现 / When does it happen
+      description: 每次都会吗？什么英雄、什么场地、第几次选海克斯…… / Every time? Which champion, map, augment pick…
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 诊断文件和截图 / Diagnostics and screenshots
+      description: |
+        把“导出诊断文件”保存的 zip 或 txt 拖进这个框，截图也可以直接粘贴。诊断文件里是助手和 Windows 的版本、屏幕分辨率、主窗口的状态和运行记录，可能还有一张海克斯选择界面的截图，没有账号和密码。反馈是公开的，上传前可以先打开看看。
+        Drag the zip or txt from "Export diagnostics" into this box (you can paste screenshots too). It holds the helper and Windows versions, screen size, the main window status and log, and maybe one screenshot of the augment pick screen; no account names or passwords. Issues are public.
+      placeholder: 把诊断文件拖到这里 / Drop the diagnostics file here
