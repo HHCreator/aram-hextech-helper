@@ -204,7 +204,7 @@ py tools\build_site.py --offline      # 不联网；去掉 --offline 会问 GitH
 py -m http.server 8000 -d _site       # 打开 http://localhost:8000
 ```
 
-[pages.yml](.github/workflows/pages.yml) 在 main 上网页有改动、以及推送版本标签的构建跑完（新版本发布）后自动发布到 GitHub Pages，也可以在 Actions 里手动运行。第一次用之前要在仓库 Settings → Pages 里把 Source 选成“GitHub Actions”。
+[pages.yml](.github/workflows/pages.yml) 在 main 上网页有改动、以及推送版本标签的构建跑完（新版本发布）后自动发布到 GitHub Pages，也可以在 Actions 里手动运行。第一次用之前要在仓库 Settings → Pages 里把 Source 选成“GitHub Actions”；还没设时只生成网页、不发布，运行结果里会提示怎么设，设好后在 Actions 里重新运行 Website。
 “反馈 Bug”表单拼成 GitHub 新建 Issue 的链接，字段名就是 [.github/ISSUE_TEMPLATE/bug_report.yml](.github/ISSUE_TEMPLATE/bug_report.yml) 里的 id，改一边要改另一边（[tests/test_site.py](tests/test_site.py) 会检查）。
 
 ## 参考

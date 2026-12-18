@@ -9,6 +9,7 @@ name: Website
 # PR 里只检查网页能不能生成，不发布。
 # （不用 release 事件触发：那时的 ref 是标签，github-pages 环境默认只允许从 main 发布。）
 # 第一次用之前要在仓库 Settings → Pages → Build and deployment → Source 选“GitHub Actions”（只要设一次）。
+# 还没设的时候只生成网页、不发布，运行结果里会提示怎么设（不会让 main 上出现红叉）；设好后在 Actions 里重新运行 Website。
 on:
   push:
     branches: [main]
@@ -45,19 +46,51 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
        startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      deploy: ${{ steps.pages.outputs.deploy }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check that GitHub Pages is on
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 仓库还没打开 Pages（或者 Source 不是 GitHub Actions）时发布一定失败：这时只提示怎么设，不发布
+          if out=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>&1); then
+            build_type="$out"
+          elif grep -q "HTTP 404" <<<"$out"; then
+            build_type="off"
+          else
+            echo "::warning::查不到 GitHub Pages 的设置，照常发布：$out"
+            build_type="workflow"
+          fi
+          echo "GitHub Pages: $build_type"
+          if [ "$build_type" = "workflow" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            settings="https://github.com/$GITHUB_REPOSITORY/settings/pages"
+            echo "::warning::下载页没有发布：仓库的 GitHub Pages 还没打开（或者 Source 不是 GitHub Actions）。到 $settings 把 Build and deployment 的 Source 选成 GitHub Actions，再在 Actions 里重新运行 Website。"
+            {
+              echo "### 下载页没有发布"
+              echo "仓库的 GitHub Pages 还没打开（或者 Source 不是 GitHub Actions）。"
+              echo "到 [Settings → Pages]($settings) 把 Build and deployment 的 Source 选成 **GitHub Actions**，再在 Actions 里重新运行 Website（Run workflow）。"
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build site
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 tools/build_site.py --out _site
       - uses: actions/upload-pages-artifact@v4
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && steps.pages.outputs.deploy == 'true'
         with:
           path: _site
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && needs.build.outputs.deploy == 'true'
     needs: build
     runs-on: ubuntu-latest
     permissions:
