@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>海克斯大乱斗助手 · 下载</title>
+<meta name="description" content="给《英雄联盟》海克斯大乱斗用的 Windows 小工具：选人看英雄强度，对局看出装加点，选海克斯时直接在卡片上看胜率。免费开源。">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0d0f15">
+<meta property="og:type" content="website">
+<meta property="og:title" content="海克斯大乱斗助手 / ARAM Mayhem Helper">
+<meta property="og:description" content="选人看英雄强度，对局看出装加点，选海克斯时直接在卡片上看胜率。Windows 10 / 11，免费开源。">
+<meta property="og:url" content="https://hhcreator.github.io/aram-hextech-helper/">
+<meta property="og:image" content="https://hhcreator.github.io/aram-hextech-helper/images/augment-overlay-preview.png">
+<link rel="icon" type="image/png" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<script>
+  // 先定下语言再显示页面（不然英文用户会先闪一下中文）：链接里的 ?lang=en / zh > 上次选的 > 浏览器语言
+  (function () {
+    var lang;
+    var match = /[?&]lang=(en|zh)(?:&|$)/.exec(location.search);
+    try { lang = match ? match[1] : localStorage.getItem('lang'); } catch (e) { lang = null; }
+    if (lang !== 'en' && lang !== 'zh') {
+      var first = (navigator.languages && navigator.languages[0]) || navigator.language || 'zh';
+      lang = /^zh/i.test(first) ? 'zh' : 'en';
+    }
+    document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+  })();
+</script>
+</head>
+<body>
+<!--
+  下载页（GitHub Pages）。页面上的文字都有中文和英文两份：data-lang="zh" / data-lang="en"，
+  按语言只显示一份（style.css 最上面）；属性和下拉选项的英文写在 data-en-* / data-en 里，由 app.js 换。
+  最新版本的信息由 tools/build_site.py 写进下面的 release-data，app.js 打开网页后再问一次 GitHub。
+-->
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#top">
+      <img src="icon.png" alt="" width="32" height="32">
+      <span data-lang="zh">海克斯大乱斗助手</span><span data-lang="en">ARAM Mayhem Helper</span>
+    </a>
+    <nav class="nav">
+      <a href="#features"><span data-lang="zh">功能</span><span data-lang="en">Features</span></a>
+      <a href="#install"><span data-lang="zh">安装</span><span data-lang="en">Install</span></a>
+      <a href="#feedback"><span data-lang="zh">反馈 Bug</span><span data-lang="en">Report a bug</span></a>
+      <a class="nav-github" href="https://github.com/HHCreator/aram-hextech-helper">GitHub</a>
+    </nav>
+    <div class="lang-switch" role="group" aria-label="语言 / Language">
+      <button type="button" data-set-lang="zh" aria-pressed="true">中文</button>
+      <button type="button" data-set-lang="en" aria-pressed="false">EN</button>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+
+<section class="hero" id="download">
+  <div class="wrap">
+    <img class="hero-icon" src="icon.png" alt="" width="76" height="76">
+    <p class="eyebrow"><span data-lang="zh">英雄联盟 · 海克斯大乱斗</span><span data-lang="en">League of Legends · ARAM: Mayhem</span></p>
+    <h1><span data-lang="zh">海克斯大乱斗助手</span><span data-lang="en">ARAM Mayhem Helper</span></h1>
+    <p class="tagline" data-lang="zh">给《英雄联盟》海克斯大乱斗用的 Windows 小工具。选人时看英雄强度，对局中看出装和加点，选海克斯时直接在卡片上看你这个英雄拿它的胜率。</p>
+    <p class="tagline" data-lang="en">A small Windows tool for League of Legends ARAM: Mayhem. Champion tiers in champ select, build and skill order in game, and your champion's win rate with each augment right on the cards.</p>
+
+    <div class="cta">
+      <a class="btn btn-primary" id="dl-btn" href="https://github.com/HHCreator/aram-hextech-helper/releases/latest">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span id="dl-text">下载最新版</span>
+      </a>
+      <a class="btn btn-ghost" href="#feedback"><span data-lang="zh">反馈 Bug</span><span data-lang="en">Report a bug</span></a>
+    </div>
+    <p class="dl-meta" id="dl-meta">Windows 10 / 11（64 位）</p>
+    <p class="dl-perks">
+      <span data-lang="zh">免费开源（MIT）· 不用安装 · 不需要管理员权限</span>
+      <span data-lang="en">Free and open source (MIT) · No installer · No admin rights</span>
+    </p>
+    <p class="dl-links">
+      <a id="notes-link" href="https://github.com/HHCreator/aram-hextech-helper/releases/latest"><span data-lang="zh">发布说明</span><span data-lang="en">Release notes</span></a>
+      <a href="https://github.com/HHCreator/aram-hextech-helper/releases"><span data-lang="zh">所有版本</span><span data-lang="en">All versions</span></a>
+      <a href="https://github.com/HHCreator/aram-hextech-helper"><span data-lang="zh">源代码</span><span data-lang="en">Source code</span></a>
+      <a href="https://github.com/HHCreator/aram-hextech-helper/blob/main/docs/CODE_SIGNING_POLICY.md"><span data-lang="zh">代码签名政策</span><span data-lang="en">Code signing policy</span></a>
+    </p>
+    <p class="platform-note" id="note-mobile" hidden>
+      <span data-lang="zh">这是 Windows 电脑上用的程序。请在电脑上打开这个网页下载。</span>
+      <span data-lang="en">This is a Windows program. Open this page on your PC to download it.</span>
+      <button type="button" class="link-btn" id="copy-link"><span data-lang="zh">复制网页链接</span><span data-lang="en">Copy link</span></button>
+    </p>
+    <p class="platform-note" id="note-desktop" hidden>
+      <span data-lang="zh">只支持 Windows 10 / 11（64 位）。</span>
+      <span data-lang="en">Windows 10 / 11 (64-bit) only.</span>
+    </p>
+
+    <figure class="shot hero-shot">
+      <img src="images/augment-overlay-preview.png" data-en-src="images/augment-overlay-preview-en.png" width="2320" height="660"
+           alt="海克斯选择界面上的评级标签" data-en-alt="Ratings above the augment cards">
+      <figcaption>
+        <span data-lang="zh">选海克斯时，每张卡上方显示评级、胜率、选取率和收益率（全阶段和这一次各一行），下面是和你的装备、已选海克斯的联动。</span>
+        <span data-lang="en">On the augment pick screen: rating, win rate, pick rate and lift above each card (all stages and this pick), plus synergies with your items and augments.</span>
+      </figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="section" id="features">
+  <div class="wrap">
+    <h2><span data-lang="zh">能做什么</span><span data-lang="en">What it does</span></h2>
+    <div class="cards">
+      <article class="card">
+        <span class="hex">1</span>
+        <h3><span data-lang="zh">选人</span><span data-lang="en">Champ select</span></h3>
+        <p data-lang="zh">可选英雄在海克斯大乱斗里的强度 tier 和大乱斗平衡调整；你自己的英雄还有技能改动、推荐的召唤师技能和技能加点。</p>
+        <p data-lang="en">Tiers and ARAM balance changes of the champions you can pick; for your own champion, ability changes, the best summoner spells and skill order.</p>
+      </article>
+      <article class="card">
+        <span class="hex">2</span>
+        <h3><span data-lang="zh">对局中</span><span data-lang="en">In game</span></h3>
+        <p data-lang="zh">小窗显示你这个英雄的加点和出装：出门装、核心三件、鞋子、补充装备，还能换成 ARAMKit 的其他几套出装。</p>
+        <p data-lang="en">A small window with your champion's skill order and build: starter items, core items, boots and later items, with more builds to switch to.</p>
+      </article>
+      <article class="card">
+        <span class="hex">3</span>
+        <h3><span data-lang="zh">选海克斯</span><span data-lang="en">Augment picks</span></h3>
+        <p data-lang="zh">认出屏幕上的几张海克斯（“音乐大师”场地的四张也行），在每张卡上显示这个英雄拿它的数据和联动。支持简体中文、繁体中文、英文客户端。</p>
+        <p data-lang="en">Reads the cards on screen (all four on the Maestro map too) and shows your champion's stats and synergies on each one. Works with Simplified Chinese, Traditional Chinese and English clients.</p>
+      </article>
+      <article class="card">
+        <span class="hex">✓</span>
+        <h3><span data-lang="zh">只读，不碰游戏</span><span data-lang="en">Read-only</span></h3>
+        <p data-lang="zh">只读客户端和游戏的本地接口，截屏认海克斯文字。不改游戏文件、不碰游戏内存、不模拟按键，也不需要管理员权限。</p>
+        <p data-lang="en">Uses only the client's local read-only interfaces and screenshots of the game. Never changes game files, never touches game memory, never presses keys for you, needs no admin rights.</p>
+      </article>
+      <article class="card">
+        <span class="hex">⚡</span>
+        <h3><span data-lang="zh">不抢性能</span><span data-lang="en">Light on your PC</span></h3>
+        <p data-lang="zh">以低优先级和 Windows 效率模式运行，只在可能出现海克斯选择时才频繁识别画面；离开对局就放掉识别模型。</p>
+        <p data-lang="en">Runs at low priority in Windows efficiency mode, scans the screen often only when an augment pick is likely, and frees the text recognition model between games.</p>
+      </article>
+      <article class="card">
+        <span class="hex">文</span>
+        <h3><span data-lang="zh">中文 / English</span><span data-lang="en">Chinese / English</span></h3>
+        <p data-lang="zh">界面可以切换中文或英文，英雄、海克斯、装备的名称跟着换。有新版本时在程序里点“检查更新”就能升级。</p>
+        <p data-lang="en">Switch the interface between Chinese and English; champion, augment and item names follow. Update from inside the app with "Check for updates".</p>
+      </article>
+    </div>
+
+    <div class="gallery" data-lang="zh">
+      <figure class="shot">
+        <img src="images/champ-select-preview.png" width="624" height="804" loading="lazy" alt="选人小窗">
+        <figcaption>选人小窗：英雄强度、平衡调整、召唤师技能和加点</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="images/in-game-preview.png" width="624" height="496" loading="lazy" alt="对局中小窗">
+        <figcaption>对局中小窗：加点和出装</figcaption>
+      </figure>
+      <figure class="shot wide">
+        <img src="images/more-builds-preview.png" width="2064" height="1202" loading="lazy" alt="更多出装">
+        <figcaption>更多出装：按流派列出每一套核心出装，点一套就换成它</figcaption>
+      </figure>
+    </div>
+    <div class="gallery" data-lang="en">
+      <figure class="shot">
+        <img src="images/small-windows-preview-en.png" width="1400" height="1212" loading="lazy" alt="Champ select and in-game windows">
+        <figcaption>Champ select and in-game windows</figcaption>
+      </figure>
+      <figure class="shot">
+        <img src="images/main-window-preview-en.png" width="1190" height="1400" loading="lazy" alt="Main window">
+        <figcaption>Main window: status, options and log</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="install">
+  <div class="wrap">
+    <h2><span data-lang="zh">安装和使用</span><span data-lang="en">Install</span></h2>
+    <ol class="steps">
+      <li>
+        <span class="hex">1</span>
+        <h3><span data-lang="zh">下载</span><span data-lang="en">Download</span></h3>
+        <p data-lang="zh">点上面的下载按钮，下载 zip 压缩包。在 GitHub 的发布页下载时，选 <code>AramHexHelper</code> 开头的那个 zip，不是 Source code。</p>
+        <p data-lang="en">Click the download button above to get the zip. On the GitHub release page, pick the zip that starts with <code>AramHexHelper</code>, not "Source code".</p>
+      </li>
+      <li>
+        <span class="hex">2</span>
+        <h3><span data-lang="zh">解压，双击打开</span><span data-lang="en">Unzip and run</span></h3>
+        <p data-lang="zh">解压到任意文件夹（别放进 Program Files，那里不能自动更新），双击里面的 <code>AramHexHelper.exe</code>。双击 <code>创建快捷方式.bat</code> 可以在桌面放一个快捷方式。</p>
+        <p data-lang="en">Unzip it anywhere (not in Program Files, where updates can't be installed) and double-click <code>AramHexHelper.exe</code>. <code>创建快捷方式.bat</code> adds desktop and Start menu shortcuts.</p>
+      </li>
+      <li>
+        <span class="hex">3</span>
+        <h3><span data-lang="zh">Windows 的提示</span><span data-lang="en">Windows warning</span></h3>
+        <p data-lang="zh">如果提示“Windows 已保护你的电脑”，点 <b>更多信息</b> → <b>仍要运行</b>。下载的人还不多的新程序 Windows 都会这样提示。</p>
+        <p data-lang="en">If Windows says "Windows protected your PC", click <b>More info</b> → <b>Run anyway</b>. Windows shows this for new programs that few people have downloaded yet.</p>
+      </li>
+      <li>
+        <span class="hex">4</span>
+        <h3><span data-lang="zh">游戏设成无边框</span><span data-lang="en">Borderless game</span></h3>
+        <p data-lang="zh">游戏设置里把显示模式改成 <b>无边框</b>（全屏窗口化），海克斯评级才能显示在游戏上面。</p>
+        <p data-lang="en">In the game settings, set the window mode to <b>Borderless</b> so the ratings can show on top of the game.</p>
+      </li>
+    </ol>
+
+    <div class="infos">
+      <div class="info">
+        <h3><span data-lang="zh">升级</span><span data-lang="en">Updating</span></h3>
+        <p data-lang="zh">v0.4.0 起，点主窗口标题旁边的 <b>检查更新</b> 就能升级。更早的版本先运行旧文件夹里的 <code>卸载.bat</code>，再把新版本解压到新的文件夹。</p>
+        <p data-lang="en">From v0.4.0 on, click <b>Check for updates</b> next to the main window title. For older versions, run <code>卸载.bat</code> in the old folder, then unzip the new version into a new folder.</p>
+      </div>
+      <div class="info">
+        <h3><span data-lang="zh">卸载</span><span data-lang="en">Uninstall</span></h3>
+        <p data-lang="zh">双击程序文件夹里的 <code>卸载.bat</code>，或者托盘菜单里的 <b>卸载…</b>。只删助手自己的文件和记录，不碰英雄联盟的任何文件。</p>
+        <p data-lang="en">Double-click <code>卸载.bat</code> in the program folder, or <b>Uninstall…</b> in the tray menu. It only removes the helper's own files and settings, never anything of League of Legends.</p>
+      </div>
+      <div class="info" id="sha-box" hidden>
+        <h3><span data-lang="zh">核对下载的文件</span><span data-lang="en">Verify the download</span></h3>
+        <p><span data-lang="zh">SHA256：</span><span data-lang="en">SHA256:</span> <code class="sha" id="sha256"></code></p>
+        <p data-lang="zh">在 PowerShell 里运行 <code>Get-FileHash .\<span class="zip-name">AramHexHelper.zip</span></code>，结果应该和上面一样。</p>
+        <p data-lang="en">Run <code>Get-FileHash .\<span class="zip-name">AramHexHelper.zip</span></code> in PowerShell; it should print the same value.</p>
+      </div>
+    </div>
+
+    <details class="notes" id="notes" hidden>
+      <summary id="notes-summary">这一版更新了什么</summary>
+      <div class="notes-body" id="notes-body"></div>
+    </details>
+  </div>
+</section>
+
+<section class="section" id="feedback">
+  <div class="wrap feedback">
+    <div class="feedback-intro">
+      <h2><span data-lang="zh">反馈 Bug</span><span data-lang="en">Report a bug</span></h2>
+      <p data-lang="zh">程序出错、海克斯认不出来、数据显示不对，都可以在这里反馈。反馈会提交到 GitHub 上的 Issues，作者会在那里回复你。</p>
+      <p data-lang="en">Something broken, an augment not recognised, or wrong numbers? Report it here. Reports go to the project's GitHub Issues, where you'll get an answer.</p>
+      <ol class="mini-steps">
+        <li data-lang="zh">在助手主窗口点 <b>导出诊断文件</b>，保存到桌面。</li>
+        <li data-lang="en">In the helper's main window, click <b>Export diagnostics</b> and save the file.</li>
+        <li data-lang="zh">填右边的表，点 <b>去 GitHub 提交</b>。</li>
+        <li data-lang="en">Fill in the form and click <b>Continue on GitHub</b>.</li>
+        <li data-lang="zh">在打开的 GitHub 页面里，把诊断文件拖进“诊断文件和截图”一栏，再点 <b>Create</b> 提交。</li>
+        <li data-lang="en">On the GitHub page, drag the diagnostics file into "Diagnostics and screenshots" and click <b>Create</b>.</li>
+      </ol>
+      <p class="muted" data-lang="zh">需要一个 GitHub 账号，用邮箱就能免费注册。反馈是公开的，任何人都能看到，别写密码之类的东西。</p>
+      <p class="muted" data-lang="en">You need a GitHub account (free, just an email address). Reports are public, so don't include passwords or other private details.</p>
+      <p class="feedback-links">
+        <a href="https://github.com/HHCreator/aram-hextech-helper/issues?q=is%3Aissue%20label%3Abug"><span data-lang="zh">看看是不是已经有人反馈过</span><span data-lang="en">See existing reports</span></a>
+        <a href="https://github.com/HHCreator/aram-hextech-helper/issues/new?template=feature_request.yml"><span data-lang="zh">提功能建议</span><span data-lang="en">Suggest a feature</span></a>
+      </p>
+    </div>
+
+    <!-- 没有脚本时浏览器直接把表单提交成 GitHub 的“新建 Issue”链接；字段名就是 .github/ISSUE_TEMPLATE/bug_report.yml 里的 id -->
+    <form class="panel bug-form" id="bug-form" action="https://github.com/HHCreator/aram-hextech-helper/issues/new" method="get" target="_blank">
+      <input type="hidden" name="template" value="bug_report.yml">
+      <label for="bug-title"><span data-lang="zh">一句话说说问题</span><span data-lang="en">Summary</span></label>
+      <input id="bug-title" name="title" type="text" required maxlength="120" autocomplete="off"
+             placeholder="例如：音乐大师场地第四张卡没有显示评级" data-en-placeholder="e.g. The 4th card on the Maestro map shows no rating">
+
+      <div class="row">
+        <div>
+          <label for="bug-version"><span data-lang="zh">助手版本</span><span data-lang="en">Helper version</span></label>
+          <input id="bug-version" name="version" type="text" required maxlength="40" list="versions" autocomplete="off"
+                 placeholder="主窗口标题旁边，例如 v0.4.0" data-en-placeholder="e.g. v0.4.0">
+          <datalist id="versions"></datalist>
+        </div>
+        <div>
+          <label for="bug-area"><span data-lang="zh">出问题的地方</span><span data-lang="en">Where</span></label>
+          <select id="bug-area" name="area">
+            <option value="" data-en="Choose…">请选择…</option>
+            <option value="选人小窗 / Champ select window" data-en="Champ select window">选人小窗</option>
+            <option value="对局中小窗：出装、加点 / In-game window" data-en="In-game window: build, skills">对局中小窗：出装、加点</option>
+            <option value="海克斯认不出来或认错 / Augments not read" data-en="Augments not read, or misread">海克斯认不出来或认错</option>
+            <option value="海克斯评级、联动 / Augment ratings" data-en="Augment ratings, synergies">海克斯评级、联动</option>
+            <option value="主窗口、托盘 / Main window, tray" data-en="Main window, tray">主窗口、托盘</option>
+            <option value="检查更新 / Updates" data-en="Updates">检查更新</option>
+            <option value="安装、快捷方式、卸载 / Install, uninstall" data-en="Install, shortcuts, uninstall">安装、快捷方式、卸载</option>
+            <option value="其他 / Other" data-en="Other">其他</option>
+          </select>
+        </div>
+      </div>
+
+      <label for="bug-what"><span data-lang="zh">出了什么问题</span><span data-lang="en">What happened</span></label>
+      <textarea id="bug-what" name="what-happened" required rows="5" maxlength="3000"
+                placeholder="看到了什么，本来应该是什么样" data-en-placeholder="What you saw, and what you expected"></textarea>
+
+      <label for="bug-steps"><span data-lang="zh">什么时候出现</span><span data-lang="en">When does it happen</span> <span class="optional"><span data-lang="zh">选填</span><span data-lang="en">optional</span></span></label>
+      <textarea id="bug-steps" name="steps" rows="3" maxlength="2000"
+                placeholder="每次都会吗？什么英雄、什么场地、第几次选海克斯……" data-en-placeholder="Every time? Which champion, map, augment pick…"></textarea>
+
+      <button class="btn btn-primary" type="submit">
+        <span data-lang="zh">去 GitHub 提交</span><span data-lang="en">Continue on GitHub</span>
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18"><path d="M7 17 17 7m0 0H9m8 0v8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <p class="form-status" id="bug-status" role="status" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+
+</main>
+
+<footer class="footer">
+  <div class="wrap">
+    <p>
+      <span data-lang="zh">数据来自 <a href="https://aramkit.cn/zh-CN">ARAMKit</a>。本工具不是 Riot Games、腾讯或 ARAMKit 的官方产品。</span>
+      <span data-lang="en">Data from <a href="https://aramkit.com/en-US">ARAMKit</a>. Not an official product of Riot Games, Tencent or ARAMKit.</span>
+    </p>
+    <p class="footer-links">
+      <a href="https://github.com/HHCreator/aram-hextech-helper/blob/main/docs/SAFETY.md" data-en-href="https://github.com/HHCreator/aram-hextech-helper#english"><span data-lang="zh">安全说明</span><span data-lang="en">Safety</span></a>
+      <a href="https://github.com/HHCreator/aram-hextech-helper/blob/main/docs/CODE_SIGNING_POLICY.md"><span data-lang="zh">代码签名政策和隐私</span><span data-lang="en">Code signing policy and privacy</span></a>
+      <a href="https://github.com/HHCreator/aram-hextech-helper/blob/main/LICENSE"><span data-lang="zh">MIT 许可</span><span data-lang="en">MIT License</span></a>
+      <a href="https://github.com/HHCreator/aram-hextech-helper">GitHub</a>
+    </p>
+  </div>
+</footer>
+
+<script id="release-data" type="application/json">null</script>
+<script src="app.js"></script>
+</body>
+</html>
