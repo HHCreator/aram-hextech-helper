@@ -1,0 +1,71 @@
+name: Website
+
+# 下载页（GitHub Pages）：https://hhcreator.github.io/aram-hextech-helper/
+# 网页源文件在 site/，tools/build_site.py 配上截图和图标、写进最新版本的信息，再发布到 GitHub Pages。
+# 什么时候更新网页：
+# - main 上网页、截图或这个文件有改动时；
+# - 推送版本标签的那次“Build Windows app”跑完（新版本发布了）之后；
+# - 在 Actions 里手动运行（Run workflow），比如在 GitHub 网页上改了发布说明以后。
+# PR 里只检查网页能不能生成，不发布。
+# （不用 release 事件触发：那时的 ref 是标签，github-pages 环境默认只允许从 main 发布。）
+# 第一次用之前要在仓库 Settings → Pages → Build and deployment → Source 选“GitHub Actions”（只要设一次）。
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "docs/images/**"
+      - "src/aram_helper/assets/icon.png"
+      - "tools/build_site.py"
+      - ".github/workflows/pages.yml"
+  pull_request:
+    paths:
+      - "site/**"
+      - "docs/images/**"
+      - "tools/build_site.py"
+      - ".github/workflows/pages.yml"
+  workflow_run:
+    workflows: ["Build Windows app"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一时间只发布一次；正在发布的不打断，排队的只留最新的那次
+concurrency:
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # “Build Windows app”跑完时，只有推送版本标签（v 开头）并且成功的那次才需要更新网页
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build site
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/build_site.py --out _site
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
