@@ -12,3 +12,5 @@ lockfile
 *.log
 # 查询工具的硬盘缓存（tools/kit.py --cache .aramkit-cache）
 .aramkit-cache/
+# 下载页的生成结果（tools/build_site.py）
+_site/

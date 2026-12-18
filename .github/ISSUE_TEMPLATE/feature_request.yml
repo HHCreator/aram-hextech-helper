@@ -1,0 +1,16 @@
+name: 功能建议 / Feature request
+description: 想要的新功能或者改进 / An idea for a new feature or an improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: 想要什么 / What would you like
+      description: 想让助手多做什么、或者哪里改一下 / What the helper should do, or what to change
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: 什么时候用得上 / When would it help
+      description: 选人、对局中、选海克斯的时候…… / In champ select, in game, when picking augments…
