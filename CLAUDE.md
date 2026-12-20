@@ -26,7 +26,7 @@ python3 tools/kit.py files / schema <文件> / raw <文件> --pick a.b.0     # �
 pip install httpx                                   # 新容器里第一次
 python3 tools/mtft.py comps --top 15                # 阵容榜（档位、平均名次、前四、升级节奏、最终阵容）
 python3 tools/mtft.py comps -q 锤石 烬               # 含这些英雄 / 羁绊的阵容
-python3 tools/mtft.py comp 锤石 --detail             # 一个阵容：出装、海克斯、升级节奏、每级搜牌、前期过渡、各等级阵容、站位、阵容代码
+python3 tools/mtft.py comp 锤石 --detail             # 一个阵容：出装、海克斯、升级节奏、每级搜牌、前期过渡、各等级阵容、站位、阵容代码、装备优先级、优先给谁带装备
 python3 tools/mtft.py comps --rank 大师以上          # 换段位（默认 铂金+，和网页一样；只影响阵容统计）
 python3 tools/mtft.py unit 烬 / item 无尽之刃 / aug 闪若金鳞 / augs --tier S / craft 暴风大剑 拳套
 python3 tools/mtft.py find 纹章 / raw comps_data --pick results.data.tft_set   # 其他任何数据
