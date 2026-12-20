@@ -190,6 +190,31 @@ def test_champion_build(fake):
     assert core.archetype_pick_rate == pytest.approx(0.5144)
 
 
+def test_champion_build_has_icon_urls_for_items_and_summoner_spells(fake):
+    """小窗在装备、召唤师技能名字前面画小图标：地址来自名称文件里的 icon，和数据在同一个服务器上。"""
+    build = fake.client().champion_build(YASUO)
+    assert build.summoners[0].icons == (
+        "https://data.aramkit.cn/assets/summoner/4-ed4c4cfb61c1.webp",
+        "https://data.aramkit.cn/assets/summoner/32-4a528e051c13.webp",
+    )
+    core = build.core
+    for option in (core.items, core.starters, core.boots, *core.later):
+        assert len(option.icons) == len(option.ids)
+        assert all(url.startswith("https://data.aramkit.cn/assets/item/") and url.endswith(".webp")
+                   for url in option.icons)
+    assert core.items.icons[0].split("/")[-1].startswith(f"{core.items.ids[0]}-")
+    assert build.skills[0].icons == ()      # 技能加点没有图标
+
+
+def test_champion_build_without_icons_in_the_names_file(fake):
+    """名称文件里没有 icon（ARAMKit 改版之类）时照常有出装，只是没有图标。"""
+    path = next(p for p in fake.routes if p.endswith("/zh-CN/resources/items.json"))
+    fake.routes[path] = {key: {"name": row["name"]} for key, row in fake.routes[path].items()}
+    core = fake.client().champion_build(YASUO).core
+    assert core.items.names == ("毁坏仪式", "育恩塔尔荒野箭", "死亡之舞")
+    assert core.items.icons == ("", "", "")
+
+
 def test_champion_build_lists_every_core_build(fake):
     """“更多出装”用：每个流派的每一套核心出装都有，按流派排名、再按这一套的排名；每套带自己的出门装、鞋和后续装备。"""
     build = fake.client().champion_build(YASUO)

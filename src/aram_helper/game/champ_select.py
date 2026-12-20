@@ -86,6 +86,7 @@ class TierRow:
     win_rate: float | None
     source: str        # mine / bench / teammate
     balance: ChampionBalance = ChampionBalance()   # 大乱斗平衡调整
+    icon: str = ""     # 英雄头像的地址（ARAMKit 数据服务器上的 128×128 小图）；不知道时为空
 
     @property
     def source_label(self) -> str:
@@ -112,7 +113,8 @@ def build_rows(
         tier = tiers.get(cid)
         if tier is not None:
             rows.append(TierRow(cid, tier.champion.display_name, tier.champion.epithet, tier.tier,
-                                tier.rank, tier.win_rate, source, balances.get(cid, ChampionBalance())))
+                                tier.rank, tier.win_rate, source, balances.get(cid, ChampionBalance()),
+                                tier.champion.icon))
         else:
             rows.append(TierRow(cid, tr("英雄 {id}", id=cid), "", "", None, None, source,
                                 balances.get(cid, ChampionBalance())))

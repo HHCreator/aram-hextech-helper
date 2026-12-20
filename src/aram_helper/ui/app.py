@@ -40,6 +40,7 @@ from aram_helper.game.watcher import IN_GAME_PHASES, ChampSelectWatcher, Snapsho
 from aram_helper.ui.augment_overlay import AugmentOverlay
 from aram_helper.ui.icon import app_icon
 from aram_helper.ui.main_window import MainWindow
+from aram_helper.ui.icons import IconStore
 from aram_helper.ui.tier_window import TierWindow
 from aram_helper.ui.updater import UpdateController
 
@@ -56,6 +57,9 @@ POLL_SLACK_S = 0.1
 # 刚更新完时，等更新脚本删 _update 删一会儿，再看一眼有没有删干净
 UPDATE_CLEANUP_DELAY_S = 20
 APP_NAME = N_("海克斯大乱斗助手")
+# 一起打包的云顶之弈助手（src/tft_helper，单独的程序，和大乱斗助手共用 _internal）
+TFT_NAME = N_("云顶之弈助手")
+TFT_EXE = "TftHelper.exe"
 
 
 # ---- 日志：显示在主窗口里，不写文件 ------------------------------------------
@@ -225,7 +229,9 @@ class PollWorker(QObject):
 
 
 class HelperApp(QObject):
-    def __init__(self, app: QApplication, *, start_worker: bool = True) -> None:
+    def __init__(self, app: QApplication, *, start_worker: bool = True, icons: IconStore | None = None) -> None:
+        """icons：小窗里的英雄头像、装备图标从哪里取（程序里是 IconStore.online()，从 ARAMKit 的数据服务器下载，
+        只放在内存里）；不给时不下载，只显示名字和占位（测试、自检用）。"""
         super().__init__()
         self._app = app
         self._quitting = False
@@ -239,7 +245,8 @@ class HelperApp(QObject):
 
         self.log_bridge = LogBridge()
         self.main = MainWindow()
-        self.tier = TierWindow()
+        self.icons = icons if icons is not None else IconStore()
+        self.tier = TierWindow(self.icons)
         self.overlay = AugmentOverlay()
         self.log_bridge.line.connect(self.main.append_log)
 
@@ -280,6 +287,7 @@ class HelperApp(QObject):
         self.confirm_restart = self._confirm_restart
         self.save_language = i18n.save_language
         self.launch_process = _launch_detached
+        self.tft_command = tft_command   # 打开云顶之弈助手的命令，测试里换掉
         if start_worker:
             self.start()
 
@@ -291,6 +299,7 @@ class HelperApp(QObject):
         tray = QSystemTrayIcon(app_icon(), self)
         tray.setToolTip(tr(APP_NAME))
         menu = QMenu()
+        menu.setToolTipsVisible(True)
         open_action = QAction(tr("打开主窗口"), menu)
         open_action.triggered.connect(self.main.show_normal)
         small_action = QAction(tr("显示小窗"), menu)
@@ -331,6 +340,10 @@ class HelperApp(QObject):
             languages.addAction(action)
             self._language_actions[lang] = action
         self._languages_menu = languages
+        tft_action = QAction(tr("打开云顶之弈助手"), menu)
+        tft_action.setToolTip(tr("云顶之弈的阵容推荐小窗（原型，只有中文）。它是单独的程序，"
+                                 "也可以直接双击程序文件夹里的 TftHelper.exe"))
+        tft_action.triggered.connect(self.open_tft_helper)
         self._update_action = QAction(tr("检查更新…"), menu)
         self._update_action.triggered.connect(self.check_update_from_tray)
         uninstall_action = QAction(tr("卸载…"), menu)
@@ -344,6 +357,8 @@ class HelperApp(QObject):
         menu.addAction(self._build_action)
         menu.addAction(self._overlay_action)
         menu.addAction(self._synergy_action)
+        menu.addSeparator()
+        menu.addAction(tft_action)
         menu.addSeparator()
         self._links_menu_action = menu.addMenu(links)
         menu.addMenu(languages)
@@ -595,6 +610,23 @@ class HelperApp(QObject):
             for code, action in self._language_actions.items():
                 action.setChecked(code == lang)
 
+    @Slot()
+    def open_tft_helper(self) -> bool:
+        """打开一起打包的云顶之弈助手。它是单独的程序：已经开着的话，它会把自己的窗口叫出来。"""
+        command = self.tft_command()
+        if command is None:
+            self.inform(tr(TFT_NAME), tr("程序文件夹里没有 TftHelper.exe。\n"
+                                         "到下载页下载完整的新版本，解压到新的文件夹再用。"))
+            return False
+        try:
+            self.launch_process(command, dict(os.environ))
+        except Exception as exc:   # noqa: BLE001 — 打不开就告诉用户，不影响大乱斗助手
+            logger.warning(tr("打不开云顶之弈助手：%s"), exc)
+            self.inform(tr(TFT_NAME), tr("打不开云顶之弈助手：{error}", error=exc))
+            return False
+        logger.info(tr("已打开云顶之弈助手"))
+        return True
+
     def restart(self, lang: str | None = None) -> bool:
         """重新打开助手（换语言用）：先打开新的，这个再退出。"""
         env = dict(os.environ)
@@ -637,6 +669,7 @@ class HelperApp(QObject):
             QMetaObject.invokeMethod(self._worker, "stop", Qt.ConnectionType.BlockingQueuedConnection)
             self._thread.quit()
             self._thread.wait(3000)
+        self.icons.shutdown()
         if self.tray is not None:
             self.tray.hide()
         self._app.quit()
@@ -647,6 +680,15 @@ def restart_command() -> list[str]:
     if getattr(sys, "frozen", False):
         return [sys.executable]
     return [sys.executable, "-m", "aram_helper"]
+
+
+def tft_command() -> list[str] | None:
+    """打开云顶之弈助手的命令：打包后是同一个文件夹里的 TftHelper.exe（不在时返回 None），
+    从源码运行时是 python -m tft_helper。"""
+    if getattr(sys, "frozen", False):
+        exe = os.path.join(os.path.dirname(os.path.abspath(sys.executable)), TFT_EXE)
+        return [exe] if os.path.isfile(exe) else None
+    return [sys.executable, "-m", "tft_helper"]
 
 
 def _launch_detached(command: list[str], env: dict[str, str]) -> None:
@@ -676,7 +718,7 @@ def run() -> int:
     QLocalServer.removeServer(name)  # 上次异常退出留下的
     server.listen(name)
 
-    helper = HelperApp(app, start_worker=False)
+    helper = HelperApp(app, start_worker=False, icons=IconStore.online())
     helper.instance_server = server
     setup_logging(helper.log_bridge, console=has_console)
     logger.info(tr("程序已启动（%s）"), i18n.LANGUAGE_NAMES[i18n.language()])

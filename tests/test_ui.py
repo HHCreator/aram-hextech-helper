@@ -227,7 +227,8 @@ def test_in_game_shows_build_and_skill_order(window, guide):
     assert window.mode == "in_game"
     assert "亚索" in window._title.text() and "S 级" in window._status.text()
     detail = window._detail.text()
-    for text in ("E &gt; Q &gt; W", "灵巧披风 + 增幅典籍 ×2", "毁坏仪式 → 育恩塔尔荒野箭 → 死亡之舞", "暴击 · 胜率 66.0%",
+    # 出门装、核心出装一件一行（前面是小图标，这里没给图标）
+    for text in ("E &gt; Q &gt; W", "灵巧披风<br>增幅典籍 ×2", "毁坏仪式<br>育恩塔尔荒野箭<br>死亡之舞", "暴击 · 胜率 66.0%",
                  "暴食胫甲", "补充装备", "振奋盔甲", "饮血剑", "风之障壁"):
         assert text in detail
     assert "展开全部" not in detail                          # 只有 2 件补充装备，不用展开
@@ -403,9 +404,9 @@ def test_in_game_more_builds_lets_player_pick_another_one(qapp, window, guide):
     _click_link(qapp, window, "build:pick:1")
     detail = plain(window._detail.text())
     assert window.build_choice.listing == "" and "收起" not in detail     # 选好就收起
-    assert "育恩塔尔荒野箭 → 毁坏仪式 → 无尽之刃" in detail and "暴击 第 2 套 · 胜率 63.6%" in detail
+    assert "育恩塔尔荒野箭<br>毁坏仪式<br>无尽之刃" in detail and "暴击 第 2 套 · 胜率 63.6%" in detail
     # 出门装、鞋子、之后常补都换成这一套的
-    assert "增幅典籍 + 以太精魂" in detail and "狂战士胫甲" in detail and "幻影之舞" in detail
+    assert "增幅典籍<br>以太精魂" in detail and "狂战士胫甲" in detail and "幻影之舞" in detail
     assert "灵巧披风" not in detail and "暴食胫甲" not in detail
     assert window.height() < opened
 
@@ -1292,6 +1293,52 @@ def test_tray_menu_has_shortcut_options(qapp, tmp_path, monkeypatch):
         h.tray.hide()
         for w in (h.main, h.tier, h.overlay):
             w.deleteLater()
+
+
+def test_tray_menu_opens_the_tft_helper(qapp, monkeypatch):
+    import sys
+
+    from aram_helper.ui import app as app_module
+
+    monkeypatch.setattr(app_module.QSystemTrayIcon, "isSystemTrayAvailable", staticmethod(lambda: True))
+    h = app_module.HelperApp(qapp, start_worker=False)
+    try:
+        launched, messages = [], []
+        h.launch_process = lambda command, env: launched.append(command)
+        h.inform = lambda title, text: messages.append((title, text))
+        actions = h.tray.contextMenu().actions()
+        texts = [a.text() for a in actions]
+        assert texts.index("打开云顶之弈助手") < texts.index("快捷方式")
+        actions[texts.index("打开云顶之弈助手")].trigger()
+        assert launched == [[sys.executable, "-m", "tft_helper"]] and messages == []   # 从源码运行
+
+        h.tft_command = lambda: None   # 打包后的文件夹里没有 TftHelper.exe
+        assert h.open_tft_helper() is False
+        assert messages[-1][0] == "云顶之弈助手" and "没有 TftHelper.exe" in messages[-1][1]
+
+        def broken(command, env):
+            raise OSError("拒绝访问")
+
+        h.tft_command = lambda: [r"C:\Games\AramHexHelper\TftHelper.exe"]
+        h.launch_process = broken
+        assert h.open_tft_helper() is False
+        assert "拒绝访问" in messages[-1][1]
+    finally:
+        h.tray.hide()
+        for w in (h.main, h.tier, h.overlay):
+            w.deleteLater()
+
+
+def test_tft_command_points_next_to_the_exe_when_packaged(tmp_path, monkeypatch):
+    from aram_helper.ui import app as app_module
+
+    exe = tmp_path / "AramHexHelper.exe"
+    exe.write_bytes(b"MZ")
+    monkeypatch.setattr(app_module.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(app_module.sys, "executable", str(exe))
+    assert app_module.tft_command() is None
+    (tmp_path / "TftHelper.exe").write_bytes(b"MZ")
+    assert app_module.tft_command() == [str(tmp_path / "TftHelper.exe")]
 
 
 def test_overlay_marks_card_that_was_not_recognized(helper, fake):

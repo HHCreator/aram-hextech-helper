@@ -232,6 +232,7 @@ class OptionStat:
     pick_rate: float | None
     sample_count: int | None = None
     ids: tuple[int, ...] = ()       # 召唤师技能或装备的 id（技能加点没有）
+    icons: tuple[str, ...] = ()     # 和 ids 一一对应的图标地址（ARAMKit 数据服务器上的小图；没有的是空字符串）
 
     @property
     def low_sample(self) -> bool:
