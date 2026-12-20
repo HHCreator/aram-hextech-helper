@@ -140,6 +140,7 @@ Download the latest `AramHexHelper-<version>-win64.zip` from the [website](https
 | 5 | 选人小窗加平衡调整、召唤师技能、加点；局内小窗显示出装和加点；海克斯分阶段数据 | 完成 |
 | 6 | 海克斯选择界面显示装备、海克斯联动（已有的 / 可以去配的） | 完成 |
 | 7 | 在线更新；中文 / English 界面 | 完成 |
+| 8 | 云顶之弈助手原型：阵容 / 装备 / 海克斯 / 目标阵容小窗，MetaTFT 数据（[docs/TFT-HELPER.md](docs/TFT-HELPER.md)） | 原型 |
 
 ## 开发
 
@@ -180,6 +181,17 @@ py -m aram_helper rate 亚索 弹跳蜜蜂 风语者的祝福 --items 毁坏仪�
 
 更完整的数据查询（英雄、海克斯、装备的详情和排行，任意数据文件）用开发工具 `py tools\kit.py`，
 例如 `py tools\kit.py champ 亚索`、`py tools\kit.py aug 弹跳蜜蜂 --champ 亚索`，见 [docs/ARAMKIT-KIT.md](docs/ARAMKIT-KIT.md)。
+
+### 云顶之弈助手（原型）
+
+同一个仓库里还有一个帮新手上手云顶之弈的小窗原型（`src/tft_helper`，和大乱斗助手互不依赖），数据来自 MetaTFT：
+
+```powershell
+py tools\tft_helper.pyw              # 打开小窗（需要 PySide6、httpx）
+py tools\mtft.py comps               # 命令行查 MetaTFT 阵容 / 装备 / 海克斯数据
+```
+
+说明见 [docs/TFT-HELPER.md](docs/TFT-HELPER.md)，数据工具见 [docs/METATFT-KIT.md](docs/METATFT-KIT.md)。
 
 ### 打包
 

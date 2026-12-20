@@ -8,3 +8,5 @@
 | [valkia/aramgg_client](https://github.com/valkia/aramgg_client) | TypeScript / **无许可证** | 只学思路，不复制代码：按 LCU gameflow 阶段切换功能；只识别左/中/右三张卡的标题区域，读不到的卡位留空而不打乱顺序；本地数据优先、后台更新 |
 
 MIT 项目的代码可以在保留版权声明的前提下借用；没有许可证的项目默认保留所有权利，只能参考公开描述的做法。
+
+云顶之弈助手原型参考的项目（Just2good/TFT-Overlay、DeeJay1221/TFT-helper、Remus3/Amberstone 等）见 [TFT-HELPER.md](TFT-HELPER.md#参考过的开源项目)。
