@@ -140,7 +140,7 @@ Download the latest `AramHexHelper-<version>-win64.zip` from the [website](https
 | 5 | 选人小窗加平衡调整、召唤师技能、加点；局内小窗显示出装和加点；海克斯分阶段数据 | 完成 |
 | 6 | 海克斯选择界面显示装备、海克斯联动（已有的 / 可以去配的） | 完成 |
 | 7 | 在线更新；中文 / English 界面 | 完成 |
-| 8 | 云顶之弈助手原型：阵容 / 装备 / 海克斯 / 目标阵容小窗，MetaTFT 数据（[docs/TFT-HELPER.md](docs/TFT-HELPER.md)） | 原型 |
+| 8 | 云顶之弈助手原型：阵容 / 装备 / 海克斯 / 目标阵容小窗，MetaTFT 数据；英雄头像、段位切换、各等级阵容和站位、每级搜牌次数、复制阵容代码、标出要解锁的英雄（[docs/TFT-HELPER.md](docs/TFT-HELPER.md)） | 原型 |
 
 ## 开发
 
