@@ -26,12 +26,12 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import QMetaObject, QObject, Qt, QThread, QTimer, Signal, Slot
-from PySide6.QtGui import QAction
+from PySide6.QtCore import QMetaObject, QObject, Qt, QThread, QTimer, QUrl, Signal, Slot
+from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from aram_helper import __version__, i18n, shortcuts, uninstall, update
+from aram_helper import __version__, i18n, shortcuts, tft_moved, uninstall, update
 from aram_helper.data import AramKitClient
 from aram_helper.i18n import N_, both, tr
 from aram_helper.priority import yield_to_game
@@ -57,9 +57,8 @@ POLL_SLACK_S = 0.1
 # 刚更新完时，等更新脚本删 _update 删一会儿，再看一眼有没有删干净
 UPDATE_CLEANUP_DELAY_S = 20
 APP_NAME = N_("海克斯大乱斗助手")
-# 一起打包的云顶之弈助手（src/tft_helper，单独的程序，和大乱斗助手共用 _internal）
-TFT_NAME = N_("云顶之弈助手")
-TFT_EXE = "TftHelper.exe"
+# 云顶之弈助手：v0.5.1 一起打包过，现在是单独的软件，托盘菜单里只留一个打开它下载页的入口
+TFT_DOWNLOAD_URL = tft_moved.DOWNLOAD_URL
 
 
 # ---- 日志：显示在主窗口里，不写文件 ------------------------------------------
@@ -287,7 +286,7 @@ class HelperApp(QObject):
         self.confirm_restart = self._confirm_restart
         self.save_language = i18n.save_language
         self.launch_process = _launch_detached
-        self.tft_command = tft_command   # 打开云顶之弈助手的命令，测试里换掉
+        self.open_url = lambda url: QDesktopServices.openUrl(QUrl(url))   # 测试里换掉
         if start_worker:
             self.start()
 
@@ -340,10 +339,9 @@ class HelperApp(QObject):
             languages.addAction(action)
             self._language_actions[lang] = action
         self._languages_menu = languages
-        tft_action = QAction(tr("打开云顶之弈助手"), menu)
-        tft_action.setToolTip(tr("云顶之弈的阵容推荐小窗（原型，只有中文）。它是单独的程序，"
-                                 "也可以直接双击程序文件夹里的 TftHelper.exe"))
-        tft_action.triggered.connect(self.open_tft_helper)
+        tft_action = QAction(tr("下载云顶之弈助手…"), menu)
+        tft_action.setToolTip(tr("云顶之弈的阵容推荐小窗（只有中文）现在是单独的软件，点这里打开它的下载页"))
+        tft_action.triggered.connect(self.open_tft_download)
         self._update_action = QAction(tr("检查更新…"), menu)
         self._update_action.triggered.connect(self.check_update_from_tray)
         uninstall_action = QAction(tr("卸载…"), menu)
@@ -611,21 +609,10 @@ class HelperApp(QObject):
                 action.setChecked(code == lang)
 
     @Slot()
-    def open_tft_helper(self) -> bool:
-        """打开一起打包的云顶之弈助手。它是单独的程序：已经开着的话，它会把自己的窗口叫出来。"""
-        command = self.tft_command()
-        if command is None:
-            self.inform(tr(TFT_NAME), tr("程序文件夹里没有 TftHelper.exe。\n"
-                                         "到下载页下载完整的新版本，解压到新的文件夹再用。"))
-            return False
-        try:
-            self.launch_process(command, dict(os.environ))
-        except Exception as exc:   # noqa: BLE001 — 打不开就告诉用户，不影响大乱斗助手
-            logger.warning(tr("打不开云顶之弈助手：%s"), exc)
-            self.inform(tr(TFT_NAME), tr("打不开云顶之弈助手：{error}", error=exc))
-            return False
-        logger.info(tr("已打开云顶之弈助手"))
-        return True
+    def open_tft_download(self) -> None:
+        """云顶之弈助手现在是单独的软件（HHCreator/tft-helper）：打开它的下载页。"""
+        self.open_url(TFT_DOWNLOAD_URL)
+        logger.info(tr("已打开云顶之弈助手的下载页"))
 
     def restart(self, lang: str | None = None) -> bool:
         """重新打开助手（换语言用）：先打开新的，这个再退出。"""
@@ -680,15 +667,6 @@ def restart_command() -> list[str]:
     if getattr(sys, "frozen", False):
         return [sys.executable]
     return [sys.executable, "-m", "aram_helper"]
-
-
-def tft_command() -> list[str] | None:
-    """打开云顶之弈助手的命令：打包后是同一个文件夹里的 TftHelper.exe（不在时返回 None），
-    从源码运行时是 python -m tft_helper。"""
-    if getattr(sys, "frozen", False):
-        exe = os.path.join(os.path.dirname(os.path.abspath(sys.executable)), TFT_EXE)
-        return [exe] if os.path.isfile(exe) else None
-    return [sys.executable, "-m", "tft_helper"]
 
 
 def _launch_detached(command: list[str], env: dict[str, str]) -> None:

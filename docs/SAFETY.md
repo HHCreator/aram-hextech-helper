@@ -44,7 +44,7 @@
 - 下载前先拿到校验值：GitHub 在发布时自己给每个文件算的 SHA256（API 里的 `digest`），以及发布流程附带的 `<zip>.sha256`。两个都有时必须一样，一个都没有就不自动安装；下载完核对大小和 SHA256，对不上就删掉。
 - 压缩包里的每个路径都检查过，不能写到程序文件夹以外；必须有 `AramHexHelper.exe` 和 `_internal\aram_helper`。
 - 换文件前先让新版本跑一遍 `--self-test`，不通过就不换。现在这一版 exe 有有效的数字签名时，新版本 exe 也必须签名有效、签名者相同（代码签名启用前不检查）。
-- 只动程序文件夹：下载和解压都在程序文件夹里的 `_update`；换文件时把旧的 `AramHexHelper.exe`、`TftHelper.exe`、`_internal` 和随程序发布的几个文件挪到 `_update\old`，新的挪进来（同一个磁盘里改名），成功后删掉 `_update`。出错就全部挪回去，恢复原来的版本。用户放在程序文件夹里的别的文件不动。从这个文件夹打开的云顶之弈助手（和大乱斗助手共用 `_internal`）也先关掉，换完再打开。
+- 只动程序文件夹：下载和解压都在程序文件夹里的 `_update`；换文件时把旧的 `AramHexHelper.exe`、`TftHelper.exe`、`_internal` 和随程序发布的几个文件挪到 `_update\old`，新的挪进来（同一个磁盘里改名），成功后删掉 `_update`。出错就全部挪回去，恢复原来的版本。用户放在程序文件夹里的别的文件不动。从这个文件夹打开的 `TftHelper.exe`（和大乱斗助手共用 `_internal`）也先关掉，换完再打开。
 - 不需要管理员权限，不请求提权；程序文件夹不能写入（比如放在 `Program Files` 里）时直接告诉用户，不自动更新。不碰游戏文件，不改快捷方式、注册表和开机启动。
 - 换文件的脚本和卸载一样，先复制到临时文件夹再运行，结束时删掉自己。GitHub Actions 每次打包后都会在 Windows 上实际跑一遍：正常更新、旧文件或新文件被占用时恢复旧版本、新版本不完整或文件夹不对时什么都不动（`packaging/test_update.ps1`）。
 
@@ -54,19 +54,17 @@
 
 - 只删本程序自己的文件：`AramHexHelper.exe`、`TftHelper.exe`、`_internal`（里面要有 `aram_helper`，并且同一个文件夹里没有这两个以外的 exe）、`创建快捷方式.bat`、`卸载.bat`、`使用说明.txt`，以及在线更新没弄完时留下的 `_update`。文件夹里不认识的文件一律不删；文件夹空了才删文件夹，桌面、下载、磁盘根目录这类文件夹就算空了也不删。
 - 只动当前用户的注册表（`HKEY_CURRENT_USER`），只删名字或内容里带 `AramHexHelper.exe` 的记录、这个文件夹里的 `TftHelper.exe` 的记录（这个名字别的程序也可能用，所以只认这个文件夹里的），以及程序自己记界面语言的 `HKCU\Software\AramHexHelper`；快捷方式（桌面、开始菜单）只删指向正在卸载的这一份或者指向的程序已经不存在的，开机启动项只删指向的程序已经不存在的。
-- 云顶之弈助手存的东西只删它自己的两样：`%LOCALAPPDATA%\tft-helper` 里的 `settings.json`（选的段位）和 `icons`（英雄头像和装备图标的缓存），文件夹里还有别的就留着文件夹。
+- 不删 `%LOCALAPPDATA%\tft-helper`：那是云顶之弈助手（现在是单独的软件）的设置和图标缓存，归它自己的卸载管。
 - 不需要管理员权限，不碰游戏目录，不删用户导出的诊断文件，不清理其他程序共用的东西（例如 PyInstaller 单文件程序的临时目录；本程序是文件夹模式，本来就不用）。
 - GitHub Actions 每次打包后都会在 Windows 上实际跑一遍“创建快捷方式.bat”和卸载，检查建的快捷方式被删掉、别的程序的同类记录都还在（`packaging/test_uninstall.ps1`）。
 
-## 云顶之弈助手（TftHelper.exe）
+## TftHelper.exe（云顶之弈助手已单独发布的提示）
 
-v0.5.1 起和大乱斗助手放在同一个 zip 里（`src/tft_helper`，单独的程序，和大乱斗助手共用 `_internal`，互不依赖）。它更简单：
+v0.5.1 的 zip 里带过云顶之弈助手（`TftHelper.exe`，和大乱斗助手共用 `_internal`）。云顶之弈助手现在是单独的软件，
+在 [HHCreator/tft-helper](https://github.com/HHCreator/tft-helper) 开发和发布，它的安全说明见那边的文档。
 
-- 只是一个独立的置顶小窗：不读客户端（不用 LCU，也不用 Live Client API）、不截图、不碰游戏内存、不改游戏文件、不模拟鼠标键盘，不需要管理员权限。
-- 联网只连 MetaTFT（`api-hc.metatft.com`、`data.metatft.com`、`cdn.metatft.com`），只发 GET，不带任何个人信息。
-- **和大乱斗助手不同，它会往硬盘写两样东西**，都在 `%LOCALAPPDATA%\tft-helper`：`settings.json`（选的段位）和 `icons\`（英雄头像和装备图标的缓存，下次打开不用再下载）。阵容数据本身只放在内存里。卸载时这两样一起删掉。
-- “只运行一个”也用本机命名管道；再打开一次只是把已经开着的小窗叫出来。
-- 它是原型。显示的都是 MetaTFT 统计好的版本数据，但“装备”页按你点的散件推荐阵容、“阵容”页按你搜的英雄排序，按 Riot 的 TFT 开发者政策在对局中使用可能有争议，详见 [TFT-HELPER.md](TFT-HELPER.md#安全与合规)。
+这里的 `TftHelper.exe` 只弹一个提示框，点“打开下载页”才用浏览器打开上面的下载页；不联网、不写文件、不读客户端、不截图。
+留着它是因为 v0.5.1 的在线更新只替换同名文件：新版本里没有 `TftHelper.exe` 的话，旧的会留在文件夹里，配上新版本的 `_internal` 打不开。
 
 ## 已知风险
 

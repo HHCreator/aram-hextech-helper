@@ -9,8 +9,9 @@
 
 两个程序：
 - AramHexHelper.exe：海克斯大乱斗助手（src/aram_helper）；
-- TftHelper.exe：云顶之弈助手（src/tft_helper，说明见 docs/TFT-HELPER.md）。它只用到 Qt 和 httpx，
-  这些大乱斗助手也用，所以两个 exe 放在同一个文件夹里共用 _internal，只多几 MB。
+- TftHelper.exe：只弹一个提示，说云顶之弈助手已经单独发布（https://github.com/HHCreator/tft-helper），
+  点一下打开它的下载页（src/aram_helper/tft_moved.py）。v0.5.1 一起打包过云顶之弈助手；那一版的在线更新
+  只替换同名文件，所以要留一个同名的 exe 把旧的换掉（不然旧的配上新的 _internal 打不开）。只用到 Qt，共用 _internal。
 """
 
 import importlib.util
@@ -56,7 +57,7 @@ def version_resource(name, description):
 
 
 version_info = version_resource("AramHexHelper", "海克斯大乱斗助手")
-tft_version_info = version_resource("TftHelper", "云顶之弈助手")
+tft_version_info = version_resource("TftHelper", "云顶之弈助手（已单独发布）")
 
 # 老版本的 RapidOCR（1.2.x）把自己的目录加进 sys.path，再按 config.yaml 里的
 # module_name 动态导入 ch_ppocr_v3_det 这类顶层模块，PyInstaller 分析不到，要手动加上。
@@ -118,14 +119,14 @@ def _keep(entry):
 a.binaries = [e for e in a.binaries if _keep(e)]
 a.datas = [e for e in a.datas if _keep(e)]
 
-# 云顶之弈助手：只用 Qt 和 httpx（大乱斗助手的文字识别、截图、numpy 这些都用不到）
+# TftHelper.exe（云顶之弈助手已单独发布的提示）：只用 Qt
 tft = Analysis(
     [os.path.join(SPECPATH, "tft_launcher.py")],
     pathex=[SRC],
     binaries=[],
-    datas=[(os.path.join(SRC, "tft_helper", "assets"), os.path.join("tft_helper", "assets"))],
-    hiddenimports=["tft_helper.selftest"],
-    excludes=excludes + ["rapidocr_onnxruntime", "onnxruntime", "cv2", "numpy", "PIL", "mss", "psutil"],
+    datas=[],
+    hiddenimports=[],
+    excludes=excludes + ["rapidocr_onnxruntime", "onnxruntime", "cv2", "numpy", "PIL", "mss", "psutil", "httpx"],
     noarchive=False,
 )
 tft.binaries = [e for e in tft.binaries if _keep(e)]
@@ -151,13 +152,13 @@ tft_exe = EXE(
     [],
     exclude_binaries=True,
     name="TftHelper",
-    icon=os.path.join(SRC, "tft_helper", "assets", "icon.png"),
+    icon=os.path.join(SPECPATH, "tft-icon.png"),   # 云顶之弈助手的图标（从 HHCreator/tft-helper 复制来的）
     version=tft_version_info,
     console=False,
     upx=False,
     uac_admin=False,
 )
-# 两个 exe 放进同一个文件夹：同名的库只放一份（云顶之弈助手用到的库，大乱斗助手都有）
+# 两个 exe 放进同一个文件夹：同名的库只放一份（提示程序用到的库，大乱斗助手都有）
 coll = COLLECT(exe, tft_exe, a.binaries, a.datas, tft.binaries, tft.datas, name="AramHexHelper", upx=False)
 
 # 程序文件夹里再放几个给用户看的文件：创建快捷方式.bat（调用 exe --create-shortcuts）、

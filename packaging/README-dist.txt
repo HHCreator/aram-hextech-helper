@@ -7,7 +7,7 @@ English: see "ARAM Mayhem Helper - Read me" further down in this file.
 第一次打开时如果 Windows 提示“Windows 已保护你的电脑”：点“更多信息”→“仍要运行”。
 这是 Windows 对没有数字签名、或者下载的人还不多的新程序的提示，不是病毒。杀毒软件拦截时选“允许”，或者把这个文件夹加入信任。
 不要把 exe 单独拿出来（也不要把它拖到桌面）：它要和旁边的 _internal 文件夹放在一起才能运行。
-同一个文件夹里的 TftHelper.exe 是一起打包的云顶之弈助手，见下面【云顶之弈助手（原型）】。
+同一个文件夹里的 TftHelper.exe 只是一个提示：云顶之弈助手已经单独发布，见下面【云顶之弈助手】。
 
 【以后不用再打开这个文件夹】
 双击这个文件夹里的“创建快捷方式.bat”，桌面和开始菜单里会各多一个“海克斯大乱斗助手”（英文界面叫“ARAM Mayhem Helper”），以后双击它就能打开。
@@ -38,30 +38,25 @@ aramkit.cn（中文站）和 aramkit.com（英文站）能打开其中一个就�
 不需要管理员权限，快捷方式不用重建；中间出问题会恢复成原来的版本。只在你点的时候联网问 GitHub。
 下载不动时点“打开下载页”，用浏览器下载 zip，解压到新的文件夹。
 
-【云顶之弈助手（原型）】
-TftHelper.exe 是云顶之弈（TFT）助手：一个盖在游戏上面的置顶小窗，数据来自 MetaTFT（https://www.metatft.com）。
-双击 TftHelper.exe 打开，或者右键大乱斗助手的托盘图标 →“打开云顶之弈助手”。它是单独的程序，大乱斗助手不用开着；
-已经开着时再打开一次，会把它的小窗叫出来。
-五页：阵容（MetaTFT 的阵容榜，可以换段位、搜英雄或羁绊）、阵容详情（出装、装备优先级、优先给谁带装备、
-每个等级的阵容和站位、复制阵容代码）、装备（点手里的散件，看能合什么、适合哪些阵容）、海克斯（强度榜）、
-目标（设了目标阵容后局内要看的要点）。英雄和装备都用小图标显示，鼠标停上去看名字和说明。
-拖空白处移动小窗，右下角拖动改大小；– 缩成小按钮，↻ 重新下载数据，× 退出。游戏里同样要用“无边框”。
-这是原型，只有中文界面。和大乱斗助手不同，它会在 %LOCALAPPDATA%\tft-helper 里存两样东西：
-选的段位（settings.json）和英雄头像、装备图标的缓存（icons 文件夹），卸载时一起删掉。
+【云顶之弈助手】
+v0.5.1 的压缩包里带过云顶之弈助手（TftHelper.exe）。它现在是单独的软件，单独下载、更新和卸载：
+https://github.com/HHCreator/tft-helper/releases/latest
+（右键大乱斗助手的托盘图标 →“下载云顶之弈助手…”也能打开这个下载页。）
+这个文件夹里的 TftHelper.exe 只弹一个提示，点“打开下载页”就是上面的网址。
+它存的段位和图标缓存在 %LOCALAPPDATA%\tft-helper，新的云顶之弈助手会接着用；大乱斗助手卸载时不删它。
 
 【出问题时】
 主窗口点“导出诊断文件”，把生成的文件发给给你这个程序的人。
 
 【卸载】
 双击这个文件夹里的“卸载.bat”（或者右键托盘图标 →“卸载…”）。
-它会关掉程序（大乱斗助手和云顶之弈助手）、删掉这个文件夹里的程序文件和桌面、开始菜单里的快捷方式，
-并清理 Windows 记下的托盘图标、通知设置等记录（只限本程序），以及云顶之弈助手存的段位和图标缓存。
+它会关掉程序（包括从这个文件夹打开的 TftHelper.exe）、删掉这个文件夹里的程序文件和桌面、开始菜单里的快捷方式，
+并清理 Windows 记下的托盘图标、通知设置等记录（只限本程序）。
 不会动英雄联盟的任何文件；你导出的诊断文件不会删。下载的 zip 压缩包可以自己删掉。
 
 【安全】
 只读游戏客户端的本地接口，加上截屏识别海克斯文字；不改游戏文件、不读写游戏内存、不模拟按键。
 程序运行时不往硬盘写文件（只有你点了“创建快捷方式”才会建快捷方式，点了“立即更新”才会下载新版本，换了语言才会在注册表里记下选的语言），也不会自己加开机启动。
-云顶之弈助手不截屏、不读游戏客户端，只是一个独立的置顶小窗；它存的两样东西见上面【云顶之弈助手（原型）】。
 本工具不是 Riot Games、腾讯或 ARAMKit 的官方产品。
 
 项目主页：https://github.com/HHCreator/aram-hextech-helper
@@ -83,7 +78,7 @@ The file names in this folder are Chinese:
   创建快捷方式.bat = Create shortcuts
   卸载.bat = Uninstall
   使用说明.txt = this read me
-TftHelper.exe in the same folder is the TFT Helper that comes with it, see [TFT Helper (prototype)] below.
+TftHelper.exe in the same folder is only a notice: the TFT Helper is now a separate app, see [TFT Helper] below.
 
 [Language]
 Pick "中文" or "English" in the top-right corner of the main window (or in the tray menu "语言 / Language").
@@ -125,22 +120,23 @@ GitHub is only contacted when you click.
 If the download does not work, click "Open download page", download the zip in your browser and unzip it into a
 new folder.
 
-[TFT Helper (prototype)]
-TftHelper.exe is a Teamfight Tactics helper: an always-on-top overlay with team comps from MetaTFT
-(https://www.metatft.com). Its interface is Chinese only for now.
-Double-click TftHelper.exe, or right-click the ARAM helper's tray icon and choose "Open TFT Helper". It is a
-separate program, so the ARAM helper does not need to be running; opening it again brings its window back.
-Unlike the ARAM helper, it saves two things in %LOCALAPPDATA%\tft-helper: the rank filter you picked
-(settings.json) and a cache of champion and item pictures (icons folder). The uninstaller removes them.
+[TFT Helper]
+The v0.5.1 zip came with a Teamfight Tactics helper (TftHelper.exe, Chinese interface only). It is now a separate
+app with its own downloads, updates and uninstaller:
+https://github.com/HHCreator/tft-helper/releases/latest
+(Right-click the ARAM helper's tray icon, "Download TFT Helper...", opens the same page.)
+TftHelper.exe in this folder only shows a notice with an "Open download page" button.
+Its rank filter and picture cache in %LOCALAPPDATA%\tft-helper carry over to the new app; the ARAM helper's
+uninstaller leaves them alone.
 
 [If something goes wrong]
 Click "Export diagnostics" in the main window and send the file to whoever gave you this program.
 
 [Uninstall]
 Double-click "卸载.bat" (Uninstall) in this folder (or right-click the tray icon, "Uninstall...").
-It closes the helper (and the TFT Helper), deletes the program files in this folder and the desktop / Start menu
-shortcuts, and cleans up the tray icon, notification and other records Windows keeps (for this program only), plus
-the TFT Helper's rank choice and picture cache.
+It closes the helper (and TftHelper.exe from this folder), deletes the program files in this folder and the
+desktop / Start menu shortcuts, and cleans up the tray icon, notification and other records Windows keeps (for this
+program only).
 No game files are touched, and diagnostic files you exported are kept. You can delete the downloaded zip yourself.
 
 [Safety]
@@ -148,7 +144,7 @@ The helper only reads the game client's local interfaces, plus screenshots to re
 change game files, read or write game memory, or simulate key presses.
 While running it writes no files to disk (shortcuts only when you click "Create shortcuts", a new version only when
 you click "Update now", and the language value above only when you switch languages), and it never adds itself to
-startup. The TFT Helper takes no screenshots and does not read the game client; what it saves is listed above.
+startup.
 This tool is not an official product of Riot Games, Tencent or ARAMKit.
 
 Project page: https://github.com/HHCreator/aram-hextech-helper

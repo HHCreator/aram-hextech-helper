@@ -9,4 +9,4 @@
 
 MIT 项目的代码可以在保留版权声明的前提下借用；没有许可证的项目默认保留所有权利，只能参考公开描述的做法。
 
-云顶之弈助手原型参考的项目（Just2good/TFT-Overlay、DeeJay1221/TFT-helper、Remus3/Amberstone 等）见 [TFT-HELPER.md](TFT-HELPER.md#参考过的开源项目)。
+云顶之弈助手（现在在 [HHCreator/tft-helper](https://github.com/HHCreator/tft-helper)）参考的项目（Just2good/TFT-Overlay、DeeJay1221/TFT-helper、Remus3/Amberstone 等）见那边的 [TFT-HELPER.md](https://github.com/HHCreator/tft-helper/blob/main/docs/TFT-HELPER.md#参考过的开源项目)。

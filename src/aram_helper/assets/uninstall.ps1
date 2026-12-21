@@ -2,13 +2,14 @@
 海克斯大乱斗助手 卸载脚本
 
 只清理当前用户下属于本程序的东西，不需要管理员权限，不碰英雄联盟的任何文件：
-  1. 关掉从这个文件夹运行的助手（包括一起打包的云顶之弈助手 TftHelper.exe）；
+  1. 关掉从这个文件夹运行的助手（包括 TftHelper.exe：v0.5.1 一起打包过云顶之弈助手，现在这里只留一个
+     “已经单独发布”的提示程序）；
   2. 删除程序文件（AramHexHelper.exe、TftHelper.exe、_internal 文件夹、创建快捷方式.bat、卸载.bat、使用说明.txt，
      以及在线更新没弄完时留下的 _update 文件夹），文件夹空了再把文件夹删掉；文件夹里不认识的文件一律不删；
   3. 清理 Windows 自动记下的、只和本程序有关的记录：托盘图标设置、通知设置、程序名称缓存、
      兼容性记录、使用记录，以及指向已删除程序的快捷方式（包括程序里创建的桌面、开始菜单快捷方式）和开机启动项；
-  4. 删掉云顶之弈助手记下的设置和头像、装备图标缓存（%LOCALAPPDATA%\tft-helper 里的 settings.json 和 icons，
-     文件夹空了再把文件夹删掉）。
+云顶之弈助手现在是单独的软件（HHCreator/tft-helper），它的设置和图标缓存（%LOCALAPPDATA%\tft-helper）
+归它自己的“卸载.bat”管，这里不动。
 你导出的诊断文件不会删除（它们在你自己选的位置）。
 AramHexHelper.exe 这个名字只有本程序用，Windows 记录里任何位置的它都算本程序的；TftHelper.exe 这个名字
 别的程序也可能用，只清理这个文件夹里那一份的记录。
@@ -406,15 +407,7 @@ foreach ($base in $env:APPDATA, $env:LOCALAPPDATA) {
     if (-not $base) { continue }
     foreach ($name in $OwnNames) { Remove-WithRetry (Join-Path $base $name) }
 }
-# 云顶之弈助手的设置（选的段位）和头像、装备图标缓存（icons，装备图标在 icons\items 里）。只删它自己的这几样，
-# 文件夹里还有别的（比如开发用的查询工具缓存 kit-cache）就把文件夹留着
-if ($env:LOCALAPPDATA) {
-    $tftData = Join-Path $env:LOCALAPPDATA 'tft-helper'
-    if (Test-Path -LiteralPath $tftData -PathType Container) {
-        foreach ($name in 'settings.json', 'settings.tmp', 'icons') { Remove-WithRetry (Join-Path $tftData $name) }
-        [void](Remove-IfEmpty $tftData)
-    }
-}
+# %LOCALAPPDATA%\tft-helper（云顶之弈助手的设置和图标缓存）不删：云顶之弈助手现在是单独的软件，还在用它
 
 # 以前从程序里卸载时留下的临时脚本
 try {
