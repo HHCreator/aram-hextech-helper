@@ -42,11 +42,12 @@ aramkit.cn（中文站）和 aramkit.com（英文站）能打开其中一个就�
 TftHelper.exe 是云顶之弈（TFT）助手：一个盖在游戏上面的置顶小窗，数据来自 MetaTFT（https://www.metatft.com）。
 双击 TftHelper.exe 打开，或者右键大乱斗助手的托盘图标 →“打开云顶之弈助手”。它是单独的程序，大乱斗助手不用开着；
 已经开着时再打开一次，会把它的小窗叫出来。
-五页：阵容（MetaTFT 的阵容榜，可以换段位、搜英雄或羁绊）、阵容详情（出装、每个等级的阵容和站位、复制阵容代码）、
-装备（点手里的散件，看能合什么、适合哪些阵容）、海克斯（强度榜）、目标（设了目标阵容后局内要看的要点）。
+五页：阵容（MetaTFT 的阵容榜，可以换段位、搜英雄或羁绊）、阵容详情（出装、装备优先级、优先给谁带装备、
+每个等级的阵容和站位、复制阵容代码）、装备（点手里的散件，看能合什么、适合哪些阵容）、海克斯（强度榜）、
+目标（设了目标阵容后局内要看的要点）。英雄和装备都用小图标显示，鼠标停上去看名字和说明。
 拖空白处移动小窗，右下角拖动改大小；– 缩成小按钮，↻ 重新下载数据，× 退出。游戏里同样要用“无边框”。
 这是原型，只有中文界面。和大乱斗助手不同，它会在 %LOCALAPPDATA%\tft-helper 里存两样东西：
-选的段位（settings.json）和英雄头像的缓存（icons 文件夹），卸载时一起删掉。
+选的段位（settings.json）和英雄头像、装备图标的缓存（icons 文件夹），卸载时一起删掉。
 
 【出问题时】
 主窗口点“导出诊断文件”，把生成的文件发给给你这个程序的人。
@@ -54,7 +55,7 @@ TftHelper.exe 是云顶之弈（TFT）助手：一个盖在游戏上面的置顶
 【卸载】
 双击这个文件夹里的“卸载.bat”（或者右键托盘图标 →“卸载…”）。
 它会关掉程序（大乱斗助手和云顶之弈助手）、删掉这个文件夹里的程序文件和桌面、开始菜单里的快捷方式，
-并清理 Windows 记下的托盘图标、通知设置等记录（只限本程序），以及云顶之弈助手存的段位和头像缓存。
+并清理 Windows 记下的托盘图标、通知设置等记录（只限本程序），以及云顶之弈助手存的段位和图标缓存。
 不会动英雄联盟的任何文件；你导出的诊断文件不会删。下载的 zip 压缩包可以自己删掉。
 
 【安全】
@@ -130,7 +131,7 @@ TftHelper.exe is a Teamfight Tactics helper: an always-on-top overlay with team 
 Double-click TftHelper.exe, or right-click the ARAM helper's tray icon and choose "Open TFT Helper". It is a
 separate program, so the ARAM helper does not need to be running; opening it again brings its window back.
 Unlike the ARAM helper, it saves two things in %LOCALAPPDATA%\tft-helper: the rank filter you picked
-(settings.json) and a cache of champion pictures (icons folder). The uninstaller removes them.
+(settings.json) and a cache of champion and item pictures (icons folder). The uninstaller removes them.
 
 [If something goes wrong]
 Click "Export diagnostics" in the main window and send the file to whoever gave you this program.

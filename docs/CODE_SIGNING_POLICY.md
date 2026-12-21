@@ -8,7 +8,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 ## 签名的是什么
 
-- 只签我们自己的两个程序：`AramHexHelper.exe`（海克斯大乱斗助手）和 `TftHelper.exe`（云顶之弈助手，从 v0.5.0 起和它放在同一个文件夹里）。
+- 只签我们自己的两个程序：`AramHexHelper.exe`（海克斯大乱斗助手）和 `TftHelper.exe`（云顶之弈助手，从 v0.5.1 起和它放在同一个文件夹里）。
   它们由 GitHub Actions（[build.yml](../.github/workflows/build.yml)）在 GitHub 自己的 Windows 机器上，从这个仓库的源码打包出来。不会签在别人电脑上打包的文件。
 - 程序文件夹 `_internal` 里的第三方库（Python、Qt/PySide6、onnxruntime、OpenCV 等）是原样打包进去的，我们不替它们签名。
 - 每一次签名都要维护者在 SignPath 上手动批准，只在推送版本标签（例如 `v0.4.0`）发布新版本时进行。
@@ -56,7 +56,7 @@ Get-AuthenticodeSignature .\AramHexHelper.exe, .\TftHelper.exe | Format-List Pat
 
 Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
-**What is signed.** Only our own two programs: `AramHexHelper.exe` (the ARAM Mayhem helper) and `TftHelper.exe` (the Teamfight Tactics helper, shipped in the same folder since v0.5.0), built by GitHub Actions on GitHub-hosted Windows runners from the source code in this repository ([build.yml](../.github/workflows/build.yml)). Third-party libraries bundled in the `_internal` folder (Python, Qt/PySide6, onnxruntime, OpenCV, …) are shipped as-is and are not signed by this project. Every signing request is manually approved by the maintainer and only happens for tagged releases. Both exes carry the product name `ARAM Hextech Helper` and the release version in their version resource.
+**What is signed.** Only our own two programs: `AramHexHelper.exe` (the ARAM Mayhem helper) and `TftHelper.exe` (the Teamfight Tactics helper, shipped in the same folder since v0.5.1), built by GitHub Actions on GitHub-hosted Windows runners from the source code in this repository ([build.yml](../.github/workflows/build.yml)). Third-party libraries bundled in the `_internal` folder (Python, Qt/PySide6, onnxruntime, OpenCV, …) are shipped as-is and are not signed by this project. Every signing request is manually approved by the maintainer and only happens for tagged releases. Both exes carry the product name `ARAM Hextech Helper` and the release version in their version resource.
 
 **Team roles.**
 

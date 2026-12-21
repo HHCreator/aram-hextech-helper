@@ -7,7 +7,7 @@
      以及在线更新没弄完时留下的 _update 文件夹），文件夹空了再把文件夹删掉；文件夹里不认识的文件一律不删；
   3. 清理 Windows 自动记下的、只和本程序有关的记录：托盘图标设置、通知设置、程序名称缓存、
      兼容性记录、使用记录，以及指向已删除程序的快捷方式（包括程序里创建的桌面、开始菜单快捷方式）和开机启动项；
-  4. 删掉云顶之弈助手记下的设置和英雄头像缓存（%LOCALAPPDATA%\tft-helper 里的 settings.json 和 icons，
+  4. 删掉云顶之弈助手记下的设置和头像、装备图标缓存（%LOCALAPPDATA%\tft-helper 里的 settings.json 和 icons，
      文件夹空了再把文件夹删掉）。
 你导出的诊断文件不会删除（它们在你自己选的位置）。
 AramHexHelper.exe 这个名字只有本程序用，Windows 记录里任何位置的它都算本程序的；TftHelper.exe 这个名字
@@ -406,8 +406,8 @@ foreach ($base in $env:APPDATA, $env:LOCALAPPDATA) {
     if (-not $base) { continue }
     foreach ($name in $OwnNames) { Remove-WithRetry (Join-Path $base $name) }
 }
-# 云顶之弈助手的设置（选的段位）和英雄头像缓存。只删它自己的这几样，文件夹里还有别的（比如开发用的
-# 查询工具缓存 kit-cache）就把文件夹留着
+# 云顶之弈助手的设置（选的段位）和头像、装备图标缓存（icons，装备图标在 icons\items 里）。只删它自己的这几样，
+# 文件夹里还有别的（比如开发用的查询工具缓存 kit-cache）就把文件夹留着
 if ($env:LOCALAPPDATA) {
     $tftData = Join-Path $env:LOCALAPPDATA 'tft-helper'
     if (Test-Path -LiteralPath $tftData -PathType Container) {

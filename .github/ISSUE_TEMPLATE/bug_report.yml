@@ -15,7 +15,7 @@ body:
     attributes:
       label: 助手版本 / Helper version
       description: 主窗口标题旁边的版本号 / Shown next to the main window title
-      placeholder: v0.5.0
+      placeholder: v0.5.1
     validations:
       required: true
   - type: input

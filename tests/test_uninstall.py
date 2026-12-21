@@ -63,7 +63,7 @@ def test_script_deletes_only_what_the_spec_ships():
 
 def test_script_cleans_only_the_tft_helpers_own_data(monkeypatch, tmp_path):
     script = SCRIPT.read_text(encoding="utf-8-sig")
-    # 和 tft_helper.settings.data_dir() 一致：只删设置和头像缓存，文件夹空了才删
+    # 和 tft_helper.settings.data_dir() 一致：只删设置和图标缓存，文件夹空了才删
     assert "Join-Path $env:LOCALAPPDATA 'tft-helper'" in script
     assert "'settings.json', 'settings.tmp', 'icons'" in script
     assert "[void](Remove-IfEmpty $tftData)" in script

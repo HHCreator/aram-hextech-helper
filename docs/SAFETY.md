@@ -54,17 +54,17 @@
 
 - 只删本程序自己的文件：`AramHexHelper.exe`、`TftHelper.exe`、`_internal`（里面要有 `aram_helper`，并且同一个文件夹里没有这两个以外的 exe）、`创建快捷方式.bat`、`卸载.bat`、`使用说明.txt`，以及在线更新没弄完时留下的 `_update`。文件夹里不认识的文件一律不删；文件夹空了才删文件夹，桌面、下载、磁盘根目录这类文件夹就算空了也不删。
 - 只动当前用户的注册表（`HKEY_CURRENT_USER`），只删名字或内容里带 `AramHexHelper.exe` 的记录、这个文件夹里的 `TftHelper.exe` 的记录（这个名字别的程序也可能用，所以只认这个文件夹里的），以及程序自己记界面语言的 `HKCU\Software\AramHexHelper`；快捷方式（桌面、开始菜单）只删指向正在卸载的这一份或者指向的程序已经不存在的，开机启动项只删指向的程序已经不存在的。
-- 云顶之弈助手存的东西只删它自己的两样：`%LOCALAPPDATA%\tft-helper` 里的 `settings.json`（选的段位）和 `icons`（英雄头像缓存），文件夹里还有别的就留着文件夹。
+- 云顶之弈助手存的东西只删它自己的两样：`%LOCALAPPDATA%\tft-helper` 里的 `settings.json`（选的段位）和 `icons`（英雄头像和装备图标的缓存），文件夹里还有别的就留着文件夹。
 - 不需要管理员权限，不碰游戏目录，不删用户导出的诊断文件，不清理其他程序共用的东西（例如 PyInstaller 单文件程序的临时目录；本程序是文件夹模式，本来就不用）。
 - GitHub Actions 每次打包后都会在 Windows 上实际跑一遍“创建快捷方式.bat”和卸载，检查建的快捷方式被删掉、别的程序的同类记录都还在（`packaging/test_uninstall.ps1`）。
 
 ## 云顶之弈助手（TftHelper.exe）
 
-v0.5.0 起和大乱斗助手放在同一个 zip 里（`src/tft_helper`，单独的程序，和大乱斗助手共用 `_internal`，互不依赖）。它更简单：
+v0.5.1 起和大乱斗助手放在同一个 zip 里（`src/tft_helper`，单独的程序，和大乱斗助手共用 `_internal`，互不依赖）。它更简单：
 
 - 只是一个独立的置顶小窗：不读客户端（不用 LCU，也不用 Live Client API）、不截图、不碰游戏内存、不改游戏文件、不模拟鼠标键盘，不需要管理员权限。
 - 联网只连 MetaTFT（`api-hc.metatft.com`、`data.metatft.com`、`cdn.metatft.com`），只发 GET，不带任何个人信息。
-- **和大乱斗助手不同，它会往硬盘写两样东西**，都在 `%LOCALAPPDATA%\tft-helper`：`settings.json`（选的段位）和 `icons\`（英雄头像缓存，下次打开不用再下载）。阵容数据本身只放在内存里。卸载时这两样一起删掉。
+- **和大乱斗助手不同，它会往硬盘写两样东西**，都在 `%LOCALAPPDATA%\tft-helper`：`settings.json`（选的段位）和 `icons\`（英雄头像和装备图标的缓存，下次打开不用再下载）。阵容数据本身只放在内存里。卸载时这两样一起删掉。
 - “只运行一个”也用本机命名管道；再打开一次只是把已经开着的小窗叫出来。
 - 它是原型。显示的都是 MetaTFT 统计好的版本数据，但“装备”页按你点的散件推荐阵容、“阵容”页按你搜的英雄排序，按 Riot 的 TFT 开发者政策在对局中使用可能有争议，详见 [TFT-HELPER.md](TFT-HELPER.md#安全与合规)。
 

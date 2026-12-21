@@ -5,7 +5,7 @@
 痕迹作对照），然后：
   0. 像用户一样双击 A 的“创建快捷方式.bat”：桌面和开始菜单里要出现指向 A 的“海克斯大乱斗助手”；
   A. 启动程序和一起打包的云顶之弈助手，像用户一样双击“卸载.bat”：两个都要被关掉，文件夹（连同外面以压缩包
-     命名的那层）要被删掉，上面建的快捷方式、云顶之弈助手的设置和头像缓存也要删掉；
+     命名的那层）要被删掉，上面建的快捷方式、云顶之弈助手的设置和图标缓存也要删掉；
   B. 文件夹里多放一个用户自己的文件，从“程序里卸载”的方式（-WaitPid）运行脚本：
      程序文件删掉，用户文件和文件夹留着。
 最后检查只有本程序的痕迹被清理，别的程序的都还在。TftHelper.exe 这个名字别的程序也可能用，所以 A 卸载时
@@ -139,11 +139,12 @@ Set-Value $run 'KeepOtherTest' "`"$other`""
 foreach ($name in '海克斯大乱斗助手', 'AramHexHelper') { Set-Value "Software\$name" 'Test' 1 'DWord' }
 $qtCache = Join-Path $env:LOCALAPPDATA '海克斯大乱斗助手\cache'
 New-Item -ItemType Directory -Force -Path $qtCache | Out-Null
-# 云顶之弈助手的设置和头像缓存（要删）；开发用的查询工具缓存 kit-cache 不是程序的（留着，文件夹也留着）
+# 云顶之弈助手的设置和图标缓存（头像在 icons 里，装备图标在 icons\items 里，都要删）；开发用的查询工具缓存 kit-cache 不是程序的（留着，文件夹也留着）
 $tftData = Join-Path $env:LOCALAPPDATA 'tft-helper'
-New-Item -ItemType Directory -Force -Path (Join-Path $tftData 'icons'), (Join-Path $tftData 'kit-cache') | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $tftData 'icons\items'), (Join-Path $tftData 'kit-cache') | Out-Null
 Set-Content -LiteralPath (Join-Path $tftData 'settings.json') -Value '{"rank": "PLATINUM+"}'
 Set-Content -LiteralPath (Join-Path $tftData 'icons\tft16_jinx.png') -Value 'x'
+Set-Content -LiteralPath (Join-Path $tftData 'icons\items\tft_item_infinityedge.png') -Value 'x'
 Set-Content -LiteralPath (Join-Path $tftData 'kit-cache\keep.json') -Value '{}'
 
 $desktop = [Environment]::GetFolderPath('Desktop')
@@ -261,7 +262,7 @@ Check (-not (Test-Value $ua (ConvertTo-Rot13 $tftA))) '清理了 A 的云顶之�
 Check (Test-Value $ua (ConvertTo-Rot13 $tftB)) 'B 的云顶之弈助手的运行次数记录还在'
 Check (Test-Value $ua (ConvertTo-Rot13 $otherTft)) '别的程序的 TftHelper.exe 的运行次数记录还在'
 Check (-not (Test-Path -LiteralPath (Join-Path $tftData 'settings.json'))) '删掉了云顶之弈助手的设置'
-Check (-not (Test-Path -LiteralPath (Join-Path $tftData 'icons'))) '删掉了云顶之弈助手的头像缓存'
+Check (-not (Test-Path -LiteralPath (Join-Path $tftData 'icons'))) '删掉了云顶之弈助手的头像和装备图标缓存'
 Check (Test-Path -LiteralPath (Join-Path $tftData 'kit-cache\keep.json')) '云顶之弈助手文件夹里别的东西留着'
 Check (-not (Test-Path -LiteralPath $linkA)) '删掉了指向已删除程序的快捷方式'
 Check (Test-Path -LiteralPath $linkB) '指向另一份还在的程序的快捷方式留着'

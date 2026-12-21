@@ -65,7 +65,7 @@
 
 识别不出来时，主窗口的“海克斯识别”和“识别到的文字”两行会说明原因（比如游戏不在前台、截到黑屏、语言不支持）。点“导出诊断文件”会弹出“另存为”窗口让你选保存位置（默认桌面），保存后自动打开所在文件夹，直接把它发给开发者就行：有海克斯截图时是 zip（诊断信息.txt + 最近一次识别的截图），没有截图就是一个 txt。这个文件只在你点按钮并选好位置后才会生成。旁边的“复制”按钮只复制文字版。
 
-数据只放在内存里，不往硬盘写文件（例外只有你点了才会发生的几件事：“创建快捷方式”建的快捷方式，“检查更新”→“立即更新”下载的新版本程序文件，以及换界面语言时在注册表里记下的语言）；每次启动从 ARAMKit 重新下载，需要联网。英雄头像和装备图标也从同一个数据地址下载，同样只放在内存里（没下载完时先显示名字的第一个字）。云顶之弈助手例外：它会在 `%LOCALAPPDATA%\tft-helper` 存选的段位和英雄头像缓存，见 [docs/TFT-HELPER.md](docs/TFT-HELPER.md#数据)。ARAMKit 有两个数据地址：中文站用的 data.aramkit.cn 和英文站用的 data.aramkit.com，内容完全一样。程序一启动两个一起试，用先连上的那个；正在用的出错就马上换另一个。所以 aramkit.cn 和 aramkit.com 能打开其中一个就能用。两个都连不上时程序照常运行，主窗口“数据”一行会写明每个地址错在哪，每 30 秒自动重试，网络好了不用重启。主窗口“数据”一行也会显示正在用哪个地址，诊断文件里有每个地址的成败记录。
+数据只放在内存里，不往硬盘写文件（例外只有你点了才会发生的几件事：“创建快捷方式”建的快捷方式，“检查更新”→“立即更新”下载的新版本程序文件，以及换界面语言时在注册表里记下的语言）；每次启动从 ARAMKit 重新下载，需要联网。英雄头像和装备图标也从同一个数据地址下载，同样只放在内存里（没下载完时先显示名字的第一个字）。云顶之弈助手例外：它会在 `%LOCALAPPDATA%\tft-helper` 存选的段位和英雄头像、装备图标的缓存，见 [docs/TFT-HELPER.md](docs/TFT-HELPER.md#数据)。ARAMKit 有两个数据地址：中文站用的 data.aramkit.cn 和英文站用的 data.aramkit.com，内容完全一样。程序一启动两个一起试，用先连上的那个；正在用的出错就马上换另一个。所以 aramkit.cn 和 aramkit.com 能打开其中一个就能用。两个都连不上时程序照常运行，主窗口“数据”一行会写明每个地址错在哪，每 30 秒自动重试，网络好了不用重启。主窗口“数据”一行也会显示正在用哪个地址，诊断文件里有每个地址的成败记录。
 
 ## 代码签名政策（Code signing policy）
 
@@ -102,7 +102,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 2. 删除程序文件（`AramHexHelper.exe`、`TftHelper.exe`、`_internal`、`创建快捷方式.bat`、`卸载.bat`、`使用说明.txt`，还有更新没弄完时留下的 `_update`），文件夹空了再删文件夹（用 Windows“全部解压缩”多出来的那层 `AramHexHelper-版本号-win64` 空文件夹也会删）。文件夹里你自己放的文件不删；
 3. 删掉指向这个程序的桌面、开始菜单快捷方式（程序里或 `创建快捷方式.bat` 建的，还有你自己建的）；
 4. 清理 Windows 自动记下的、只和本程序有关的记录：托盘图标设置、通知设置、程序名称缓存、兼容性和运行次数记录，以及指向已删除程序的开机启动项（程序自己从不加开机启动，这里只是以防你手动加过）；
-5. 删掉云顶之弈助手存的段位和英雄头像缓存（`%LOCALAPPDATA%\tft-helper` 里的 `settings.json` 和 `icons`，文件夹空了再删文件夹）。
+5. 删掉云顶之弈助手存的段位和头像、装备图标缓存（`%LOCALAPPDATA%\tft-helper` 里的 `settings.json` 和 `icons`，文件夹空了再删文件夹）。
 
 只动当前用户自己的东西，不需要管理员权限；不碰英雄联盟的任何文件，也不删你导出的诊断文件。下载的 zip 压缩包可以自己删掉；固定到任务栏的图标右键“取消固定”。
 
@@ -117,7 +117,7 @@ ARAM Mayhem Helper is a small Windows tool for League of Legends ARAM: Mayhem, u
 - **Champ select**: tiers and ARAM balance changes of the champions you can pick (with portraits); for your own champion, ability changes, the best summoner spells and skill order.
 - **In game**: a small window with your champion's skill order and build (starter items, core items, boots, later items with win / pick / lift, each with its icon), and more builds to choose from.
 - **Augment pick screen**: reads the cards on screen and shows, above each card, the rating, win rate, pick rate and lift for your champion (all stages and this pick), plus synergies with your items and augments.
-- **TFT Helper (prototype)**: `TftHelper.exe` in the same zip, an always-on-top Teamfight Tactics overlay with team comps, builds, per-level boards and augment tiers from [MetaTFT](https://www.metatft.com/comps). Chinese interface only for now. Unlike the ARAM helper, it keeps your rank filter and a champion picture cache in `%LOCALAPPDATA%\tft-helper` (removed on uninstall).
+- **TFT Helper (prototype)**: `TftHelper.exe` in the same zip, an always-on-top Teamfight Tactics overlay with team comps, builds, item priority, per-level boards and augment tiers from [MetaTFT](https://www.metatft.com/comps). Chinese interface only for now. Unlike the ARAM helper, it keeps your rank filter and a cache of champion and item pictures in `%LOCALAPPDATA%\tft-helper` (removed on uninstall).
 
 Download the latest `AramHexHelper-<version>-win64.zip` from the [website](https://hhcreator.github.io/aram-hextech-helper/?lang=en) or [Releases](https://github.com/HHCreator/aram-hextech-helper/releases/latest), unzip it anywhere and double-click `AramHexHelper.exe`. No installation and no administrator rights needed. If Windows says "Windows protected your PC", click "More info" and then "Run anyway". Set the game's window mode to **Borderless** so the ratings can show on top of the game.
 
@@ -143,7 +143,7 @@ Download the latest `AramHexHelper-<version>-win64.zip` from the [website](https
 | 5 | 选人小窗加平衡调整、召唤师技能、加点；局内小窗显示出装和加点；海克斯分阶段数据 | 完成 |
 | 6 | 海克斯选择界面显示装备、海克斯联动（已有的 / 可以去配的） | 完成 |
 | 7 | 在线更新；中文 / English 界面 | 完成 |
-| 8 | 云顶之弈助手原型：阵容 / 装备 / 海克斯 / 目标阵容小窗，MetaTFT 数据；英雄头像、段位切换、各等级阵容和站位、每级搜牌次数、复制阵容代码、标出要解锁的英雄、装备优先级和优先给谁带装备、装备图标（[docs/TFT-HELPER.md](docs/TFT-HELPER.md)） | 原型，v0.5.0 起打包成 `TftHelper.exe` |
+| 8 | 云顶之弈助手原型：阵容 / 装备 / 海克斯 / 目标阵容小窗，MetaTFT 数据；英雄头像、段位切换、各等级阵容和站位、每级搜牌次数、复制阵容代码、标出要解锁的英雄、装备优先级和优先给谁带装备、装备图标（[docs/TFT-HELPER.md](docs/TFT-HELPER.md)） | 原型，v0.5.1 起打包成 `TftHelper.exe` |
 | 9 | 选人小窗加英雄头像；局内出装加装备和召唤师技能小图标 | 完成 |
 
 ## 开发
