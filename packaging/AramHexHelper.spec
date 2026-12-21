@@ -1,11 +1,16 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""把程序打包成一个文件夹（里面是 AramHexHelper.exe 和它需要的库）。
+"""把程序打包成一个文件夹（里面是 AramHexHelper.exe、TftHelper.exe 和它们共用的库）。
 
     py -m pip install -e ".[build]"
     py -m PyInstaller packaging/AramHexHelper.spec --noconfirm
 
 结果在 dist/AramHexHelper/（另外放了 创建快捷方式.bat、卸载.bat 和 使用说明.txt）。不用单文件模式：单文件每次启动都要先解压到临时目录，
 启动慢，也更容易被杀毒软件误报。
+
+两个程序：
+- AramHexHelper.exe：海克斯大乱斗助手（src/aram_helper）；
+- TftHelper.exe：云顶之弈助手（src/tft_helper，说明见 docs/TFT-HELPER.md）。它只用到 Qt 和 httpx，
+  这些大乱斗助手也用，所以两个 exe 放在同一个文件夹里共用 _internal，只多几 MB。
 """
 
 import importlib.util
@@ -26,24 +31,32 @@ with open(os.path.join(SRC, "aram_helper", "__init__.py"), encoding="utf-8") as 
     VERSION = re.search(r'__version__ = "(.+?)"', f.read()).group(1)
 _numbers = [int(n) for n in re.findall(r"\d+", VERSION)[:4]]
 VERSION_TUPLE = tuple(_numbers + [0] * (4 - len(_numbers)))
-version_info = vi.VSVersionInfo(
-    ffi=vi.FixedFileInfo(filevers=VERSION_TUPLE, prodvers=VERSION_TUPLE),
-    kids=[
-        vi.StringFileInfo([
-            # 0804 = 简体中文，04B0 = Unicode
-            vi.StringTable("080404B0", [
-                vi.StringStruct("FileDescription", "海克斯大乱斗助手"),
-                vi.StringStruct("FileVersion", VERSION),
-                vi.StringStruct("InternalName", "AramHexHelper"),
-                vi.StringStruct("OriginalFilename", "AramHexHelper.exe"),
-                vi.StringStruct("ProductName", PRODUCT_NAME),
-                vi.StringStruct("ProductVersion", VERSION),
-                vi.StringStruct("LegalCopyright", "Copyright (c) 2026 Hao. MIT License."),
+
+
+def version_resource(name, description):
+    """exe 的版本信息。两个 exe 是同一个发布包里的，产品名称、版本号一样（代码签名按这个核对），说明不一样。"""
+    return vi.VSVersionInfo(
+        ffi=vi.FixedFileInfo(filevers=VERSION_TUPLE, prodvers=VERSION_TUPLE),
+        kids=[
+            vi.StringFileInfo([
+                # 0804 = 简体中文，04B0 = Unicode
+                vi.StringTable("080404B0", [
+                    vi.StringStruct("FileDescription", description),
+                    vi.StringStruct("FileVersion", VERSION),
+                    vi.StringStruct("InternalName", name),
+                    vi.StringStruct("OriginalFilename", f"{name}.exe"),
+                    vi.StringStruct("ProductName", PRODUCT_NAME),
+                    vi.StringStruct("ProductVersion", VERSION),
+                    vi.StringStruct("LegalCopyright", "Copyright (c) 2026 Hao. MIT License."),
+                ]),
             ]),
-        ]),
-        vi.VarFileInfo([vi.VarStruct("Translation", [0x0804, 1200])]),
-    ],
-)
+            vi.VarFileInfo([vi.VarStruct("Translation", [0x0804, 1200])]),
+        ],
+    )
+
+
+version_info = version_resource("AramHexHelper", "海克斯大乱斗助手")
+tft_version_info = version_resource("TftHelper", "云顶之弈助手")
 
 # 老版本的 RapidOCR（1.2.x）把自己的目录加进 sys.path，再按 config.yaml 里的
 # module_name 动态导入 ch_ppocr_v3_det 这类顶层模块，PyInstaller 分析不到，要手动加上。
@@ -105,6 +118,19 @@ def _keep(entry):
 a.binaries = [e for e in a.binaries if _keep(e)]
 a.datas = [e for e in a.datas if _keep(e)]
 
+# 云顶之弈助手：只用 Qt 和 httpx（大乱斗助手的文字识别、截图、numpy 这些都用不到）
+tft = Analysis(
+    [os.path.join(SPECPATH, "tft_launcher.py")],
+    pathex=[SRC],
+    binaries=[],
+    datas=[(os.path.join(SRC, "tft_helper", "assets"), os.path.join("tft_helper", "assets"))],
+    hiddenimports=["tft_helper.selftest"],
+    excludes=excludes + ["rapidocr_onnxruntime", "onnxruntime", "cv2", "numpy", "PIL", "mss", "psutil"],
+    noarchive=False,
+)
+tft.binaries = [e for e in tft.binaries if _keep(e)]
+tft.datas = [e for e in tft.datas if _keep(e)]
+
 pyz = PYZ(a.pure)
 
 exe = EXE(
@@ -119,7 +145,20 @@ exe = EXE(
     upx=False,       # 压缩壳容易被杀毒软件误报
     uac_admin=False,  # 不需要管理员权限
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="AramHexHelper", upx=False)
+tft_exe = EXE(
+    PYZ(tft.pure),
+    tft.scripts,
+    [],
+    exclude_binaries=True,
+    name="TftHelper",
+    icon=os.path.join(SRC, "tft_helper", "assets", "icon.png"),
+    version=tft_version_info,
+    console=False,
+    upx=False,
+    uac_admin=False,
+)
+# 两个 exe 放进同一个文件夹：同名的库只放一份（云顶之弈助手用到的库，大乱斗助手都有）
+coll = COLLECT(exe, tft_exe, a.binaries, a.datas, tft.binaries, tft.datas, name="AramHexHelper", upx=False)
 
 # 程序文件夹里再放几个给用户看的文件：创建快捷方式.bat（调用 exe --create-shortcuts）、
 # 卸载.bat（调用 _internal 里的 uninstall.ps1）和使用说明.txt。

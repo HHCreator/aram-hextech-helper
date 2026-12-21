@@ -4,11 +4,12 @@
 把打包好的程序复制两份到带中文、空格和括号的路径里，造一些 Windows 会记下的痕迹（同时造一些别的程序的
 痕迹作对照），然后：
   0. 像用户一样双击 A 的“创建快捷方式.bat”：桌面和开始菜单里要出现指向 A 的“海克斯大乱斗助手”；
-  A. 启动程序，像用户一样双击“卸载.bat”：程序要被关掉，文件夹（连同外面以压缩包命名的那层）要被删掉，
-     上面建的快捷方式也要删掉；
+  A. 启动程序和一起打包的云顶之弈助手，像用户一样双击“卸载.bat”：两个都要被关掉，文件夹（连同外面以压缩包
+     命名的那层）要被删掉，上面建的快捷方式、云顶之弈助手的设置和图标缓存也要删掉；
   B. 文件夹里多放一个用户自己的文件，从“程序里卸载”的方式（-WaitPid）运行脚本：
      程序文件删掉，用户文件和文件夹留着。
-最后检查只有本程序的痕迹被清理，别的程序的都还在。
+最后检查只有本程序的痕迹被清理，别的程序的都还在。TftHelper.exe 这个名字别的程序也可能用，所以 A 卸载时
+B 的 TftHelper.exe 的记录要留着，B 卸载时才清理。
 Actions 的 Windows 是英文系统：用环境变量 ARAM_HELPER_LANG 把程序和脚本定成中文界面（中文快捷方式名字），
 英文界面单独查：B 用英文界面建快捷方式（名字是“ARAM Mayhem Helper”），B 的卸载和“不是本程序的文件夹”也用英文跑一遍。
 #>
@@ -34,6 +35,8 @@ Copy-Item -LiteralPath $Dist -Destination $appA -Recurse
 Copy-Item -LiteralPath $Dist -Destination $appB -Recurse
 $exeA = Join-Path $appA 'AramHexHelper.exe'
 $exeB = Join-Path $appB 'AramHexHelper.exe'
+$tftA = Join-Path $appA 'TftHelper.exe'
+$tftB = Join-Path $appB 'TftHelper.exe'
 $other = 'C:\keep\other.exe'
 
 $failures = New-Object System.Collections.Generic.List[string]
@@ -65,7 +68,8 @@ function ConvertTo-Rot13([string]$Text) {
 }
 
 # ---- 打包结果里该有的文件 ----
-foreach ($name in 'AramHexHelper.exe', '创建快捷方式.bat', '卸载.bat', '使用说明.txt', '_internal\aram_helper\assets\uninstall.ps1') {
+foreach ($name in 'AramHexHelper.exe', 'TftHelper.exe', '创建快捷方式.bat', '卸载.bat', '使用说明.txt',
+                  '_internal\aram_helper\assets\uninstall.ps1', '_internal\tft_helper\assets\icon.png') {
     Check (Test-Path -LiteralPath (Join-Path $appA $name)) "打包结果里有 $name"
 }
 foreach ($bat in '创建快捷方式.bat', '卸载.bat') {
@@ -76,6 +80,16 @@ foreach ($bat in '创建快捷方式.bat', '卸载.bat') {
 $ps1A = Join-Path $appA '_internal\aram_helper\assets\uninstall.ps1'
 $ps1Bytes = [System.IO.File]::ReadAllBytes($ps1A)
 Check ($ps1Bytes[0] -eq 0xEF -and $ps1Bytes[1] -eq 0xBB -and $ps1Bytes[2] -eq 0xBF) 'uninstall.ps1 带 BOM'
+
+# ---- Windows 记录里写成 {GUID}\... 的常用文件夹能换回真实路径（用脚本里的函数，“下载”文件夹）----
+$ast = [System.Management.Automation.Language.Parser]::ParseFile($ps1A, [ref]$null, [ref]$null)
+$resolver = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Resolve-KnownFolder' }, $true)
+. ([scriptblock]::Create($resolver.Extent.Text))
+$downloads = Join-Path $env:USERPROFILE 'Downloads'
+New-Item -ItemType Directory -Force -Path $downloads | Out-Null
+$resolved = Resolve-KnownFolder '{374DE290-123F-4565-9164-39C4925E467B}\x\TftHelper.exe'
+Check ($resolved -ieq "$downloads\x\TftHelper.exe") "{GUID} 形式的下载文件夹换回了真实路径（$resolved）"
+Check ((Resolve-KnownFolder 'C:\x\TftHelper.exe') -eq 'C:\x\TftHelper.exe') '普通路径原样不动'
 
 # ---- 不是本程序的文件夹：拒绝，什么都不删 ----
 $stranger = Join-Path $root '别的文件夹'
@@ -97,6 +111,8 @@ $otherMui = "$env:SystemRoot\System32\notepad.exe"
 $mui = 'Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache'
 Set-Value $mui "$exeA.FriendlyAppName" '海克斯大乱斗助手'
 Set-Value $mui "$otherMui.FriendlyAppName" 'Other'
+Set-Value $mui "$tftA.FriendlyAppName" '云顶之弈助手'
+Set-Value $mui "$tftB.FriendlyAppName" '云顶之弈助手'
 $store = 'Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store'
 Set-Value $store $exeA ([byte[]](1, 2, 3)) 'Binary'
 Set-Value $store $other ([byte[]](1, 2, 3)) 'Binary'
@@ -109,6 +125,11 @@ Set-Value "$notify\Test.KeepOther" 'Enabled' 1 'DWord'
 $ua = 'Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\Count'
 Set-Value $ua (ConvertTo-Rot13 $exeA) (New-Object byte[] 72) 'Binary'
 Set-Value $ua (ConvertTo-Rot13 $other) (New-Object byte[] 72) 'Binary'
+Set-Value $ua (ConvertTo-Rot13 $tftA) (New-Object byte[] 72) 'Binary'
+Set-Value $ua (ConvertTo-Rot13 $tftB) (New-Object byte[] 72) 'Binary'
+# 别的程序也叫 TftHelper.exe：不在 A、B 里，要留着
+$otherTft = 'C:\keep\TftHelper.exe'
+Set-Value $ua (ConvertTo-Rot13 $otherTft) (New-Object byte[] 72) 'Binary'
 $run = 'Software\Microsoft\Windows\CurrentVersion\Run'
 $approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
 Set-Value $run 'AramHexHelperTestA' "`"$exeA`" --tray"
@@ -118,6 +139,13 @@ Set-Value $run 'KeepOtherTest' "`"$other`""
 foreach ($name in '海克斯大乱斗助手', 'AramHexHelper') { Set-Value "Software\$name" 'Test' 1 'DWord' }
 $qtCache = Join-Path $env:LOCALAPPDATA '海克斯大乱斗助手\cache'
 New-Item -ItemType Directory -Force -Path $qtCache | Out-Null
+# 云顶之弈助手的设置和图标缓存（头像在 icons 里，装备图标在 icons\items 里，都要删）；开发用的查询工具缓存 kit-cache 不是程序的（留着，文件夹也留着）
+$tftData = Join-Path $env:LOCALAPPDATA 'tft-helper'
+New-Item -ItemType Directory -Force -Path (Join-Path $tftData 'icons\items'), (Join-Path $tftData 'kit-cache') | Out-Null
+Set-Content -LiteralPath (Join-Path $tftData 'settings.json') -Value '{"rank": "PLATINUM+"}'
+Set-Content -LiteralPath (Join-Path $tftData 'icons\tft16_jinx.png') -Value 'x'
+Set-Content -LiteralPath (Join-Path $tftData 'icons\items\tft_item_infinityedge.png') -Value 'x'
+Set-Content -LiteralPath (Join-Path $tftData 'kit-cache\keep.json') -Value '{}'
 
 $desktop = [Environment]::GetFolderPath('Desktop')
 New-Item -ItemType Directory -Force -Path $desktop | Out-Null
@@ -184,9 +212,12 @@ Check (Test-LinkTo $ourDesktopLink $exeA) '英文界面没有动指向 A 的中�
 
 # ---- A：程序在运行，双击“卸载.bat” ----
 $procA = Start-Process -FilePath $exeA -PassThru
+$tftProcA = Start-Process -FilePath $tftA -PassThru
 Start-Sleep -Seconds 8
 $runningA = -not $procA.HasExited
-Write-Host "程序 A 启动后在运行：$runningA"
+$tftRunningA = -not $tftProcA.HasExited
+Write-Host "程序 A 启动后在运行：$runningA；云顶之弈助手 A 在运行：$tftRunningA"
+Check $tftRunningA '云顶之弈助手 A 能打开（启动 8 秒后还在运行）'
 
 $batA = Join-Path $appA '卸载.bat'
 Start-Process -FilePath $batA -ArgumentList '-Silent' -WorkingDirectory $appA
@@ -203,6 +234,7 @@ while ((Get-Date) -lt $deadline) {
 Start-Sleep -Seconds 1
 Check ($seen -or -not (Test-Path -LiteralPath $exeA)) '卸载.bat 启动了卸载脚本'
 if ($runningA) { Check $procA.HasExited '正在运行的程序被关掉了' }
+if ($tftRunningA) { Check $tftProcA.HasExited '正在运行的云顶之弈助手被关掉了' }
 Check (-not (Test-Path -LiteralPath $appA)) "程序文件夹 A 被删掉了"
 Check (-not (Test-Path -LiteralPath $parentA)) '外面以压缩包命名的空文件夹也被删掉了'
 Check (Test-Path -LiteralPath $root) '再外面一层不是本程序的文件夹留着'
@@ -224,6 +256,14 @@ Check (Test-Value $run 'AramHexHelperTestB') '指向另一份还在的程序的�
 Check (Test-Value $run 'KeepOtherTest') '别的程序的开机启动项还在'
 Check (-not (Test-Key 'Software\海克斯大乱斗助手') -and -not (Test-Key 'Software\AramHexHelper')) '删掉了以程序命名的设置'
 Check (-not (Test-Path -LiteralPath (Split-Path -Parent $qtCache))) '删掉了以程序命名的缓存文件夹'
+Check (-not (Test-Value $mui "$tftA.FriendlyAppName")) '清理了 A 的云顶之弈助手的程序名称缓存'
+Check (Test-Value $mui "$tftB.FriendlyAppName") 'B 的云顶之弈助手的程序名称缓存还在'
+Check (-not (Test-Value $ua (ConvertTo-Rot13 $tftA))) '清理了 A 的云顶之弈助手的运行次数记录'
+Check (Test-Value $ua (ConvertTo-Rot13 $tftB)) 'B 的云顶之弈助手的运行次数记录还在'
+Check (Test-Value $ua (ConvertTo-Rot13 $otherTft)) '别的程序的 TftHelper.exe 的运行次数记录还在'
+Check (-not (Test-Path -LiteralPath (Join-Path $tftData 'settings.json'))) '删掉了云顶之弈助手的设置'
+Check (-not (Test-Path -LiteralPath (Join-Path $tftData 'icons'))) '删掉了云顶之弈助手的头像和装备图标缓存'
+Check (Test-Path -LiteralPath (Join-Path $tftData 'kit-cache\keep.json')) '云顶之弈助手文件夹里别的东西留着'
 Check (-not (Test-Path -LiteralPath $linkA)) '删掉了指向已删除程序的快捷方式'
 Check (Test-Path -LiteralPath $linkB) '指向另一份还在的程序的快捷方式留着'
 Check (Test-Path -LiteralPath $linkOther) '别的程序的快捷方式还在'
@@ -247,9 +287,12 @@ Copy-Item -LiteralPath (Join-Path $appB '_internal\aram_helper\assets\uninstall.
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $tempScript -AppDir $appB -WaitPid $procB.Id -Yes -Silent -CleanupScript -Lang en-US
 Check ($LASTEXITCODE -eq 0) "B 卸载退出码是 0（实际 $LASTEXITCODE）"
 if ($runningB) { Check $procB.HasExited '程序 B 被关掉了' }
-foreach ($name in 'AramHexHelper.exe', '_internal', '创建快捷方式.bat', '卸载.bat', '使用说明.txt', '_update') {
+foreach ($name in 'AramHexHelper.exe', 'TftHelper.exe', '_internal', '创建快捷方式.bat', '卸载.bat', '使用说明.txt', '_update') {
     Check (-not (Test-Path -LiteralPath (Join-Path $appB $name))) "B 里的 $name 被删掉了"
 }
+Check (-not (Test-Value $mui "$tftB.FriendlyAppName")) '清理了 B 的云顶之弈助手的程序名称缓存'
+Check (-not (Test-Value $ua (ConvertTo-Rot13 $tftB))) '清理了 B 的云顶之弈助手的运行次数记录'
+Check (Test-Value $ua (ConvertTo-Rot13 $otherTft)) 'B 卸载后别的程序的 TftHelper.exe 的记录还在'
 Check (Test-Path -LiteralPath $notes) '用户自己的文件留着'
 Check (-not (Test-Path -LiteralPath $tempScript)) '临时卸载脚本删掉了自己'
 Check (-not (Test-Value $run 'AramHexHelperTestB')) 'B 的开机启动项删掉了'
@@ -262,6 +305,8 @@ $HKCU.OpenSubKey($store, $true).DeleteValue($other, $false)
 $HKCU.DeleteSubKeyTree("$tray\9990002", $false)
 $HKCU.DeleteSubKeyTree("$notify\Test.KeepOther", $false)
 $HKCU.OpenSubKey($ua, $true).DeleteValue((ConvertTo-Rot13 $other), $false)
+$HKCU.OpenSubKey($ua, $true).DeleteValue((ConvertTo-Rot13 $otherTft), $false)
+Remove-Item -LiteralPath $tftData -Recurse -Force -ErrorAction SilentlyContinue
 $HKCU.OpenSubKey($run, $true).DeleteValue('KeepOtherTest', $false)
 Remove-Item -LiteralPath $linkOther -Force -ErrorAction SilentlyContinue
 foreach ($link in $ourDesktopLink, $ourStartLink, $enDesktopLink, $enStartLink) { Remove-Item -LiteralPath $link -Force -ErrorAction SilentlyContinue }

@@ -54,6 +54,26 @@ def test_script_deletes_only_what_the_spec_ships():
     own = re.search(r"\$OwnFiles = @\(([^)]*)\)", script).group(1)
     assert set(re.findall(r"'([^']+)'", own)) == shipped
     assert "$ExeName" in own
+    # 两个 exe：大乱斗助手和一起打包的云顶之弈助手
+    exes = set(re.findall(r'^\s*name="([^"]+)",$', spec, flags=re.M))
+    assert exes == {"AramHexHelper", "TftHelper"}
+    assert "$ExeName = 'AramHexHelper.exe'" in script and "$TftExeName = 'TftHelper.exe'" in script
+    assert "$TftExeName" in own
+
+
+def test_script_cleans_only_the_tft_helpers_own_data(monkeypatch, tmp_path):
+    script = SCRIPT.read_text(encoding="utf-8-sig")
+    # 和 tft_helper.settings.data_dir() 一致：只删设置和图标缓存，文件夹空了才删
+    assert "Join-Path $env:LOCALAPPDATA 'tft-helper'" in script
+    assert "'settings.json', 'settings.tmp', 'icons'" in script
+    assert "[void](Remove-IfEmpty $tftData)" in script
+    from tft_helper import settings
+    monkeypatch.delenv("TFT_HELPER_HOME", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert settings.data_dir() == tmp_path / "tft-helper"
+    assert settings.Settings.default().path == tmp_path / "tft-helper" / "settings.json"
+    app_source = (ROOT / "src" / "tft_helper" / "ui" / "app.py").read_text(encoding="utf-8")
+    assert 'data_dir() / "icons"' in app_source
 
 
 def test_script_never_targets_game_or_machine_wide_places():

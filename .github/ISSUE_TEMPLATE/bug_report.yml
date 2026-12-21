@@ -15,14 +15,14 @@ body:
     attributes:
       label: 助手版本 / Helper version
       description: 主窗口标题旁边的版本号 / Shown next to the main window title
-      placeholder: v0.4.0
+      placeholder: v0.5.1
     validations:
       required: true
   - type: input
     id: area
     attributes:
       label: 出问题的地方 / Where
-      placeholder: 选人小窗 / 对局中小窗 / 海克斯评级 / 检查更新 / 安装、卸载 / 其他
+      placeholder: 选人小窗 / 对局中小窗 / 海克斯评级 / 检查更新 / 安装、卸载 / 云顶之弈助手 / 其他
   - type: textarea
     id: what-happened
     attributes:

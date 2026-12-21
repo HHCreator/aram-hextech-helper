@@ -42,7 +42,7 @@
 | License | MIT |
 | Code signing policy | `https://github.com/HHCreator/aram-hextech-helper/blob/main/docs/CODE_SIGNING_POLICY.md` |
 | Build system | GitHub Actions（GitHub-hosted runners） |
-| What to sign | One PE file, `AramHexHelper.exe` (PyInstaller app, built from source in GitHub Actions) |
+| What to sign | Two PE files, `AramHexHelper.exe` and `TftHelper.exe` (PyInstaller apps in one folder, built from source in GitHub Actions) |
 
 项目介绍可以直接用这段：
 

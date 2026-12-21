@@ -35,7 +35,7 @@ def _checks(report: list[str]) -> None:
     from aram_helper.data.models import ChampionBuild, CoreBuild, OptionStat
     from aram_helper.game.guide import ChampionGuide
 
-    helper = HelperApp(app, start_worker=False)
+    helper = HelperApp(app, start_worker=False)   # 不给 icons：不下载图标，自检不联网
     helper.on_snapshot(Snapshot(True, "ChampSelect", "选人中"))
     build = ChampionBuild(157, 0.5885, skills=(OptionStat(("E", "Q", "W"), 0.6189, 0.1712),),
                           cores=(CoreBuild("crit", OptionStat(("毁坏仪式", "育恩塔尔荒野箭", "死亡之舞"), 0.6601, 0.246)),
@@ -46,6 +46,20 @@ def _checks(report: list[str]) -> None:
         raise RuntimeError("局内的出装小窗没显示出来")
     helper.on_augments(AugmentSnapshot(note="自检"))
     report.append("界面：主窗口、选人小窗、局内出装小窗、悬浮层都能创建")
+
+    # 英雄头像、装备图标是 ARAMKit 给的 webp：要有 Qt 的 webp 图片插件（imageformats/qwebp）
+    import base64
+
+    from aram_helper.ui.icons import IconStore
+
+    store = IconStore()
+    # 8×8 的蓝色方块（有损压缩，和 ARAMKit 的图标一样）
+    tiny_webp = base64.b64decode("UklGRjwAAABXRUJQVlA4IDAAAAAwAgCdASoIAAgAAUAmJaACdLoB+AH4AAYeAAD+yL//2Dqbevfkxf/U4MHPn4/wAAA=")
+    if not store.put("https://data.aramkit.cn/assets/selftest.webp", tiny_webp):
+        raise RuntimeError("读不了 webp 图片（Qt 的 webp 插件没打包进去），英雄头像和装备图标会显示不出来")
+    if "data:image/png;base64," not in store.img_html("https://data.aramkit.cn/assets/selftest.webp", 16):
+        raise RuntimeError("装备图标转不成小窗里用的图片")
+    report.append("图标：webp 能读，能放进小窗的文字里")
 
     from aram_helper import update
     from aram_helper.uninstall import script_bytes

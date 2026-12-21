@@ -2,12 +2,16 @@
 海克斯大乱斗助手 卸载脚本
 
 只清理当前用户下属于本程序的东西，不需要管理员权限，不碰英雄联盟的任何文件：
-  1. 关掉从这个文件夹运行的助手；
-  2. 删除程序文件（AramHexHelper.exe、_internal 文件夹、创建快捷方式.bat、卸载.bat、使用说明.txt，
+  1. 关掉从这个文件夹运行的助手（包括一起打包的云顶之弈助手 TftHelper.exe）；
+  2. 删除程序文件（AramHexHelper.exe、TftHelper.exe、_internal 文件夹、创建快捷方式.bat、卸载.bat、使用说明.txt，
      以及在线更新没弄完时留下的 _update 文件夹），文件夹空了再把文件夹删掉；文件夹里不认识的文件一律不删；
   3. 清理 Windows 自动记下的、只和本程序有关的记录：托盘图标设置、通知设置、程序名称缓存、
-     兼容性记录、使用记录，以及指向已删除程序的快捷方式（包括程序里创建的桌面、开始菜单快捷方式）和开机启动项。
+     兼容性记录、使用记录，以及指向已删除程序的快捷方式（包括程序里创建的桌面、开始菜单快捷方式）和开机启动项；
+  4. 删掉云顶之弈助手记下的设置和头像、装备图标缓存（%LOCALAPPDATA%\tft-helper 里的 settings.json 和 icons，
+     文件夹空了再把文件夹删掉）。
 你导出的诊断文件不会删除（它们在你自己选的位置）。
+AramHexHelper.exe 这个名字只有本程序用，Windows 记录里任何位置的它都算本程序的；TftHelper.exe 这个名字
+别的程序也可能用，只清理这个文件夹里那一份的记录。
 
 一般不用手动运行：双击程序文件夹里的“卸载.bat”，或在主窗口 / 托盘菜单里点“卸载…”。
 手动运行：
@@ -56,10 +60,13 @@ function Tr([string]$Zh, [string]$En) {
 
 $ExeName = 'AramHexHelper.exe'
 $ProcessName = 'AramHexHelper'
+# 一起打包的云顶之弈助手（和大乱斗助手共用 _internal）
+$TftExeName = 'TftHelper.exe'
+$TftProcessName = 'TftHelper'
 $AppTitle = Tr '海克斯大乱斗助手' 'ARAM Mayhem Helper'
 $BoxTitle = Tr "$AppTitle - 卸载" "$AppTitle - Uninstall"
 # 程序文件夹里属于本程序的东西（打包时生成，见 packaging/AramHexHelper.spec；英文界面也是这几个中文文件名）
-$OwnFiles = @($ExeName, '创建快捷方式.bat', '卸载.bat', '使用说明.txt')
+$OwnFiles = @($ExeName, $TftExeName, '创建快捷方式.bat', '卸载.bat', '使用说明.txt')
 # 万一以后的版本用 Qt 存过设置或缓存，会放在这些名字下面；现在的版本只在 AramHexHelper 下面记界面语言
 $OwnNames = @('海克斯大乱斗助手', 'AramHexHelper', 'aram-hextech-helper')
 
@@ -82,8 +89,39 @@ function Show-Box([string]$Text, [string]$Buttons = 'OK', [string]$Icon = 'Infor
     }
 }
 
+# Windows 的有些记录（运行次数、托盘图标）把常用文件夹写成 {GUID}\...（比如“下载”文件夹，GUID 是
+# Windows 固定的 KNOWNFOLDERID），换回真实路径再比较。别的 GUID 不认识，原样返回
+function Resolve-KnownFolder([string]$Path) {
+    if (-not ($Path -match '^(\{[0-9A-Fa-f-]{36}\})(.*)$')) { return $Path }
+    $guid = $Matches[1]
+    $rest = $Matches[2]
+    if ($null -eq $script:KnownFolders) {
+        $downloads = $null
+        try { $downloads = [string](New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path } catch { }
+        if (-not $downloads -and $env:USERPROFILE) { $downloads = Join-Path $env:USERPROFILE 'Downloads' }
+        $script:KnownFolders = @{   # 键不分大小写
+            '{374DE290-123F-4565-9164-39C4925E467B}' = $downloads
+            '{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}' = [Environment]::GetFolderPath('Desktop')
+            '{FDD39AD0-238F-46AF-ADB4-6C85480369C7}' = [Environment]::GetFolderPath('MyDocuments')
+            '{5E6C858F-0E22-4760-9AFE-EA3317B67173}' = [Environment]::GetFolderPath('UserProfile')
+            '{F1B32785-6FBA-4FCF-9D55-7B8E7F157091}' = [Environment]::GetFolderPath('LocalApplicationData')
+            '{3EB685DB-65F9-4CF6-A03A-E3EF65729F3D}' = [Environment]::GetFolderPath('ApplicationData')
+            '{905E63B6-C1BF-494E-B29C-65B732D3D21A}' = [Environment]::GetFolderPath('ProgramFiles')
+            '{6D809377-6AF0-444B-8957-A3773F02200E}' = [Environment]::GetFolderPath('ProgramFiles')
+            '{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}' = [Environment]::GetFolderPath('ProgramFilesX86')
+        }
+    }
+    $base = [string]$script:KnownFolders[$guid]
+    if (-not $base) { return $Path }
+    return $base.TrimEnd('\') + $rest
+}
+
+# 这条记录（路径、命令行）是不是本程序的：任何位置的 AramHexHelper.exe，或者这个文件夹里的 TftHelper.exe
 function Test-OurExe([string]$Text) {
-    return [bool]($Text -and $Text -like "*$ExeName*")
+    if (-not $Text) { return $false }
+    if ($Text -like "*$ExeName*") { return $true }
+    if ($Text -notlike "*\$TftExeName*") { return $false }
+    return (Resolve-KnownFolder $Text).StartsWith($AppPrefix + $TftExeName, [System.StringComparison]::OrdinalIgnoreCase)
 }
 
 # ---- 0. 确认是本程序的文件夹 ------------------------------------------------
@@ -97,6 +135,8 @@ try {
 if ($AppDir.Length -gt 3) { $AppDir = $AppDir.TrimEnd('\') }
 
 $ExePath = Join-Path $AppDir $ExeName
+$TftExePath = Join-Path $AppDir $TftExeName
+$AppPrefix = $AppDir.TrimEnd('\') + '\'
 $Internal = Join-Path $AppDir '_internal'
 $HasExe = Test-Path -LiteralPath $ExePath -PathType Leaf
 $HasInternal = Test-Path -LiteralPath (Join-Path $Internal 'aram_helper') -PathType Container
@@ -133,11 +173,12 @@ if ($WaitPid -gt 0) {
     try { Wait-Process -Id $WaitPid -Timeout 20 -ErrorAction Stop } catch { }
 }
 
+# 从这个文件夹打开的大乱斗助手和云顶之弈助手
 function Get-OurProcesses {
-    @(Get-Process -Name $ProcessName -ErrorAction SilentlyContinue | Where-Object {
+    @(Get-Process -Name $ProcessName, $TftProcessName -ErrorAction SilentlyContinue | Where-Object {
         $path = $null
-        try { $path = $_.Path } catch { }
-        $path -and ([System.IO.Path]::GetFullPath($path) -ieq $ExePath)
+        try { $path = [System.IO.Path]::GetFullPath($_.Path) } catch { }
+        $path -and (($path -ieq $ExePath) -or ($path -ieq $TftExePath))
     })
 }
 
@@ -199,10 +240,11 @@ function Remove-IfEmpty([string]$Path) {
 }
 
 Remove-WithRetry $ExePath
+Remove-WithRetry $TftExePath
 if ($HasInternal) {
     # _internal 是 PyInstaller 打包程序的公用名字。同一个文件夹里还有别的程序时，可能是它的，不删
     $otherExe = @(Get-ChildItem -LiteralPath $AppDir -Filter '*.exe' -File -Force -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -ine $ExeName })
+        Where-Object { $OwnFiles -notcontains $_.Name })
     if ($otherExe.Count -gt 0) {
         $Problems.Add((Tr "文件夹里还有别的程序（$($otherExe[0].Name)），为了不弄坏它，没有删 _internal 文件夹：$Internal" "Another program is in the folder ($($otherExe[0].Name)), so the _internal folder was kept to avoid breaking it: $Internal"))
     } else {
@@ -210,7 +252,7 @@ if ($HasInternal) {
     }
 }
 foreach ($name in $OwnFiles) {
-    if ($name -ne $ExeName) { Remove-WithRetry (Join-Path $AppDir $name) }
+    if ($name -notlike '*.exe') { Remove-WithRetry (Join-Path $AppDir $name) }
 }
 # 在线更新用的文件夹（下载的新版本、换下来的旧版本），更新完会自己删掉；没弄完时可能还在
 Remove-WithRetry (Join-Path $AppDir '_update')
@@ -294,9 +336,9 @@ function ConvertFrom-Rot13([string]$Text) {
     return -join $chars
 }
 
-# 从命令行里取出 exe 路径："C:\...\AramHexHelper.exe" --参数
+# 从命令行里取出 exe 路径："C:\...\AramHexHelper.exe" --参数（TftHelper.exe 也一样）
 function Get-ExeFromCommand([string]$Command) {
-    if ($Command -match '(?i)"?([^"]*?AramHexHelper\.exe)') { return $Matches[1].Trim() }
+    if ($Command -match '(?i)"?([^"]*?(?:AramHexHelper|TftHelper)\.exe)') { return $Matches[1].Trim() }
     return $null
 }
 
@@ -341,7 +383,7 @@ $runLabel = Tr '开机启动项' 'startup entries'
 Remove-RegValues 'Software\Microsoft\Windows\CurrentVersion\Run' {
     param($name, $key)
     $exe = Get-ExeFromCommand ([string]$key.GetValue($name, ''))
-    $gone = $exe -and -not (Test-Path -LiteralPath $exe)
+    $gone = $exe -and (Test-OurExe $exe) -and -not (Test-Path -LiteralPath $exe)
     if ($gone) { $runNames.Add($name) }
     $gone
 } $runLabel
@@ -364,6 +406,15 @@ foreach ($base in $env:APPDATA, $env:LOCALAPPDATA) {
     if (-not $base) { continue }
     foreach ($name in $OwnNames) { Remove-WithRetry (Join-Path $base $name) }
 }
+# 云顶之弈助手的设置（选的段位）和头像、装备图标缓存（icons，装备图标在 icons\items 里）。只删它自己的这几样，
+# 文件夹里还有别的（比如开发用的查询工具缓存 kit-cache）就把文件夹留着
+if ($env:LOCALAPPDATA) {
+    $tftData = Join-Path $env:LOCALAPPDATA 'tft-helper'
+    if (Test-Path -LiteralPath $tftData -PathType Container) {
+        foreach ($name in 'settings.json', 'settings.tmp', 'icons') { Remove-WithRetry (Join-Path $tftData $name) }
+        [void](Remove-IfEmpty $tftData)
+    }
+}
 
 # 以前从程序里卸载时留下的临时脚本
 try {
@@ -375,7 +426,6 @@ try {
 # 指向本程序的快捷方式（桌面、开始菜单、启动文件夹）：指向刚删掉的这一份，或者指向的程序已经不在了，才删。
 # 用 Shell.Application 读快捷方式的目标：WScript.Shell 处理不了系统代码页以外的字符
 # （比如英文系统上的中文路径），读出来会是 ? 或者直接报错。
-$AppPrefix = $AppDir.TrimEnd('\') + '\'
 try {
     $shellApp = New-Object -ComObject Shell.Application
     $places = @(

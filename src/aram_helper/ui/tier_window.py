@@ -1,8 +1,10 @@
 """置顶小窗。
 
-- 选人时：这局能拿到的英雄和各自的 tier、大乱斗平衡调整；自己英雄的技能改动、召唤师技能和加点。
-- 对局中：自己英雄的技能加点和出装；点“更多出装”列出其他几套（按流派分），点一套就换成它；
+- 选人时：这局能拿到的英雄（头像、名字）和各自的 tier、大乱斗平衡调整；自己英雄的技能改动、召唤师技能和加点。
+- 对局中：自己英雄的技能加点和出装（每件装备前面有小图标）；点“更多出装”列出其他几套（按流派分），点一套就换成它；
   补充装备默认列前几件，点「展开全部」看 ARAMKit 给的全部。
+- 头像和图标从 ARAMKit 的数据服务器下载，只放在内存里（见 ui/icons.py）；没下载好之前头像是名字的第一个字，
+  装备只显示名字，下载好了自动换上。
 
 独立的小窗口，不嵌入、不改动客户端和游戏；可以拖动；点它不会抢走游戏的焦点。
 点 – 缩成一个小按钮（挡视线时用），点一下小按钮就展开回原样；
@@ -15,9 +17,10 @@ from __future__ import annotations
 import html
 from collections import Counter
 from dataclasses import dataclass
+from typing import Callable
 
 from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication, QMouseEvent
+from PySide6.QtGui import QFont, QFontMetrics, QGuiApplication, QMouseEvent, QPixmap
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from aram_helper.data.models import ChampionBalance, ChampionBuild, CoreBuild, OptionStat
@@ -27,6 +30,7 @@ from aram_helper.game.watcher import IN_GAME_PHASES, Snapshot
 from aram_helper import i18n
 from aram_helper.i18n import N_, tr
 from aram_helper.ui.icon import app_icon
+from aram_helper.ui.icons import IconStore, placeholder
 
 TIER_COLORS = {
     "S": "#ff8a3d",
@@ -43,6 +47,9 @@ DIM_COLOR = "#9aa3b5"
 SAMPLE_COLOR = "#d7a349"
 LINK_COLOR = "#7fb8ff"
 WIDTH = 312
+# 选人小窗里英雄头像的大小；出装、召唤师技能文字里小图标的大小（和 12px 的字差不多高，加上图标行高不变）
+PORTRAIT = 24
+ITEM_ICON = 16
 # 英文界面宽一些：英文的装备名（Lord Dominik's Regards）比中文长很多，窄了补充装备表里一半的名字都要换行
 WIDTH_EN = 340
 # 英雄列表每行下面那一小行用简称，一行放得下
@@ -110,11 +117,45 @@ def ability_changes_html(balance: ChampionBalance) -> str:
     return "<br>".join(lines)
 
 
-def items_text(names: tuple[str, ...], sep: str) -> str:
-    """装备名，重复的合并成「增幅典籍 ×2」，保持原来的先后顺序。"""
-    counts = Counter(names)
-    parts = [f"{name} ×{counts[name]}" if counts[name] > 1 else name for name in dict.fromkeys(names)]
-    return sep.join(parts)
+# 图标地址 -> 放在文字里的 <img>（还没下载好时是空字符串，只显示名字）
+IconHtml = Callable[[str], str]
+
+
+def no_icon(url: str) -> str:
+    return ""
+
+
+def _named_items(option: OptionStat, icon: IconHtml) -> list[str]:
+    """每件（每个召唤师技能）一段：小图标 + 名字（已转义）。重复的合并成「生命药水 ×2」，保持原来的先后顺序。"""
+    counts = Counter(option.names)
+    urls: dict[str, str] = {}
+    for name, url in zip(option.names, option.icons):
+        urls.setdefault(name, url)
+    parts = []
+    for name in dict.fromkeys(option.names):
+        text = _e(f"{name} ×{counts[name]}" if counts[name] > 1 else name)
+        image = icon(urls[name]) if urls.get(name) else ""
+        parts.append(f"{image}&nbsp;{text}" if image else text)   # 不换行空格：图标和名字之间留一点空
+    return parts
+
+
+def names_html(option: OptionStat, sep: str, icon: IconHtml = no_icon) -> str:
+    """排在一行里（太长时换行）：「[图] 闪现 + [图] 标记」。
+
+    Qt 排版时图片后面总是可以换行，排在一行里的东西多了，可能图标在上一行末尾、名字跑到下一行开头；
+    所以只用在很短的地方（召唤师技能、鞋子、补充装备表里的一件）。好几件装备用 lines_html，一件一行。"""
+    return _e(sep).join(_named_items(option, icon))
+
+
+def lines_html(option: OptionStat, icon: IconHtml = no_icon) -> str:
+    """一件一行：「[图] 毁坏仪式」「[图] 育恩塔尔荒野箭」……从上往下就是出装的先后顺序。"""
+    return "<br>".join(_named_items(option, icon))
+
+
+def strip_html(option: OptionStat, icon: IconHtml = no_icon) -> str:
+    """一排小图标（不带名字），放在一行开头：「[图][图][图]」。一个图标都还没有时是空字符串。"""
+    images = [icon(url) for url in option.icons if url]
+    return "&nbsp;".join(image for image in images if image)
 
 
 def sample_tag(option: OptionStat | None) -> str:
@@ -147,7 +188,12 @@ def stat_html(option: OptionStat, champion_win_rate: float | None, *, prefix: st
 
 def _choice(option: OptionStat, value: str, base: float | None, prefix: str = "") -> str:
     """加粗的推荐（样本少时后面标出来），下面一行小字是它的数据。"""
-    return f"<b>{_e(value)}</b>{sample_tag(option)}<br>{stat_html(option, base, prefix=prefix)}"
+    return _choice_html(option, _e(value), base, prefix)
+
+
+def _choice_html(option: OptionStat, value_html: str, base: float | None, prefix: str = "") -> str:
+    """同 _choice，推荐的内容已经是 HTML（带小图标的装备名）。"""
+    return f"<b>{value_html}</b>{sample_tag(option)}<br>{stat_html(option, base, prefix=prefix)}"
 
 
 def table_html(rows: list[tuple[str, str]], label_width: int = 0) -> str:
@@ -193,10 +239,6 @@ def chosen_core(build: ChampionBuild, choice: BuildChoice) -> CoreBuild | None:
     return build.core
 
 
-def _core_name(core: CoreBuild) -> str:
-    return items_text(core.items.names, " → ")
-
-
 def build_toggle_html(build: ChampionBuild, choice: BuildChoice) -> str:
     """核心出装下面那个“更多出装”/“收起”。只有一套出装时没有。"""
     if len(build.cores) < 2:
@@ -206,7 +248,7 @@ def build_toggle_html(build: ChampionBuild, choice: BuildChoice) -> str:
     return _link(f"{BUILD_LINK}open", tr("更多出装（共 {count} 套）▾", count=len(build.cores)))
 
 
-def build_list_html(build: ChampionBuild, current: CoreBuild, listing: str) -> str:
+def build_list_html(build: ChampionBuild, current: CoreBuild, listing: str, icon: IconHtml = no_icon) -> str:
     """展开后的出装列表：上面一行是流派（暴击 · 战士 · 特效），下面是这个流派的每一套，点一套就换成它。"""
     base = build.champion_win_rate
     shown = [c for c in build.cores if c.archetype == listing] or [c for c in build.cores if c is current]
@@ -224,8 +266,11 @@ def build_list_html(build: ChampionBuild, current: CoreBuild, listing: str) -> s
     for index, core in enumerate(build.cores):
         if core not in shown:
             continue
-        mark, name = ("✓", f"<b>{_e(_core_name(core))}</b>") if core is current else \
-            ("", _link(f"{BUILD_LINK}pick:{index}", _e(_core_name(core))))
+        # 每一套开头一排三件装备的小图标，后面是名字：图标都在行首，不会出现图标在行末、名字换到下一行
+        strip = strip_html(core.items, icon)
+        items = (f"{strip}&nbsp; " if strip else "") + names_html(core.items, " → ")
+        mark, name = ("✓", f"<b>{items}</b>") if core is current else \
+            ("", _link(f"{BUILD_LINK}pick:{index}", items))
         rows.append(f'<tr><td valign="top" width="16" style="color:{BUFF_COLOR}">{mark}</td>'
                     f'<td valign="top" style="padding-bottom:3px">{name}{sample_tag(core.items)}<br>'
                     f'{stat_html(core.items, base)}</td></tr>')
@@ -241,7 +286,7 @@ LATER_MORE = "later:more"    # 小窗里链接的地址，点了由 TierWindow �
 LATER_LESS = "later:less"
 
 
-def later_items_html(core: CoreBuild, *, expanded: bool = False) -> str:
+def later_items_html(core: CoreBuild, *, expanded: bool = False, icon: IconHtml = no_icon) -> str:
     """补充装备的小表格（放在「补充装备」右边那一格）：第一行是列名 胜率 / 选取率 / 收益率，
     下面每件一行，按 ARAMKit 的排名。装备名太长（8 个字以上的少数几件）会在名字那一列里换行。
 
@@ -257,25 +302,30 @@ def later_items_html(core: CoreBuild, *, expanded: bool = False) -> str:
     base = core.items.win_rate
     num = 'align="right" style="padding-left:5px; font-size:11px; white-space:nowrap"'
     head = "".join(f'<td {num}>{_dim(_e(tr(t)))}</td>' for t in STAT_COLUMNS)
-    rows = [f"<tr><td></td>{head}</tr>"]
-    for option in shown:
+    # 图标单独一列（和名字的第一行对齐）：名字太长换行时，第二行和名字对齐。一个图标都还没下载好时不留这一列
+    images = [icon(o.icons[0]) if o.icons and o.icons[0] else "" for o in shown]
+    icon_column = any(images)
+    rows = [f"<tr>{'<td></td>' if icon_column else ''}<td></td>{head}</tr>"]
+    for option, image in zip(shown, images):
         gain = option.gain(base)
         points = None if gain is None else round(gain * 100, 1) or 0.0   # 不要显示成红色的 -0.0%
         gain_text = "-" if points is None else (
             f'<span style="color:{BUFF_COLOR if points >= 0 else NERF_COLOR}">{points:+.1f}%</span>')
+        icon_cell = f'<td width="{ITEM_ICON + 4}">{image}</td>' if icon_column else ""
         rows.append(
-            f"<tr><td>{_e(option.names[0])}{sample_tag(option)}</td><td {num}>{_pct(option.win_rate)}</td>"
+            f"<tr>{icon_cell}<td>{_e(option.names[0])}{sample_tag(option)}</td><td {num}>{_pct(option.win_rate)}</td>"
             f"<td {num}>{_pct(option.pick_rate)}</td><td {num}>{gain_text}</td></tr>"
         )
     if foldable:
         link = _link(LATER_LESS, tr("收起 ▴")) if expanded else \
             _link(LATER_MORE, tr("展开全部 {count} 件 ▾", count=len(options)))
-        rows.append(f'<tr><td colspan="4" style="padding-top:2px; font-size:11px">{link}</td></tr>')
+        span = 5 if icon_column else 4
+        rows.append(f'<tr><td colspan="{span}" style="padding-top:2px; font-size:11px">{link}</td></tr>')
     return f'<table width="100%" cellspacing="0" cellpadding="0">{"".join(rows)}</table>'
 
 
-def champ_select_rows(guide: ChampionGuide) -> list[tuple[str, str]]:
-    """选人时自己英雄的详情：技能改动、召唤师技能、技能加点。"""
+def champ_select_rows(guide: ChampionGuide, icon: IconHtml = no_icon) -> list[tuple[str, str]]:
+    """选人时自己英雄的详情：技能改动、召唤师技能（带小图标）、技能加点。"""
     rows = []
     if guide.balance.ability_changes:
         rows.append((tr("技能改动"), ability_changes_html(guide.balance)))
@@ -284,7 +334,7 @@ def champ_select_rows(guide: ChampionGuide) -> list[tuple[str, str]]:
         base = build.champion_win_rate
         if build.summoners:
             best = build.summoners[0]
-            rows.append((tr("召唤师技能"), _choice(best, " + ".join(best.names), base)))
+            rows.append((tr("召唤师技能"), _choice_html(best, names_html(best, " + ", icon), base)))
         if build.skills:
             best = build.skills[0]
             rows.append((tr("技能加点"), _choice(best, " > ".join(best.names), base)))
@@ -294,9 +344,9 @@ def champ_select_rows(guide: ChampionGuide) -> list[tuple[str, str]]:
 
 
 def in_game_rows(guide: ChampionGuide, choice: BuildChoice = BuildChoice(), *,
-                 later_expanded: bool = False) -> list[tuple[str, str]]:
+                 later_expanded: bool = False, icon: IconHtml = no_icon) -> list[tuple[str, str]]:
     """对局中的加点和出装（玩家选的那套，没选过就是最优那套），下面附上大乱斗调整。
-    later_expanded：补充装备是不是全部列出来。"""
+    later_expanded：补充装备是不是全部列出来；icon：装备名前面的小图标。"""
     rows = []
     build = guide.build
     if build is None:
@@ -309,18 +359,18 @@ def in_game_rows(guide: ChampionGuide, choice: BuildChoice = BuildChoice(), *,
         core = chosen_core(build, choice)
         if core is not None:
             if core.starters is not None and core.starters.names:
-                rows.append((tr("出门装"), _e(items_text(core.starters.names, " + ")) + sample_tag(core.starters)))
+                rows.append((tr("出门装"), lines_html(core.starters, icon) + sample_tag(core.starters)))
             # 不是最优那套时写上是这一类里的第几套，玩家知道自己换过
             label = core.archetype_label if core is build.core else \
                 tr("{type} 第 {rank} 套", type=core.archetype_label, rank=core.rank)
             toggle = build_toggle_html(build, choice)
-            rows.append((tr("核心出装"), _choice(core.items, items_text(core.items.names, " → "), base, prefix=label)
-                         + (f"<br>{toggle}" if toggle else "")))
+            rows.append((tr("核心出装"), _choice_html(core.items, lines_html(core.items, icon), base,
+                                                      prefix=label) + (f"<br>{toggle}" if toggle else "")))
             if choice.listing and len(build.cores) > 1:
-                rows.append(("", build_list_html(build, core, choice.listing)))
+                rows.append(("", build_list_html(build, core, choice.listing, icon)))
             if core.boots is not None and core.boots.names:
-                rows.append((tr("鞋子"), _e(core.boots.names[0]) + sample_tag(core.boots)))
-            later = later_items_html(core, expanded=later_expanded)
+                rows.append((tr("鞋子"), names_html(core.boots, "", icon) + sample_tag(core.boots)))
+            later = later_items_html(core, expanded=later_expanded, icon=icon)
             if later:
                 rows.append((tr("补充装备"), later))
     if guide.balance.modifiers:
@@ -328,6 +378,24 @@ def in_game_rows(guide: ChampionGuide, choice: BuildChoice = BuildChoice(), *,
     if guide.balance.ability_changes:
         rows.append((tr("技能改动"), ability_changes_html(guide.balance)))
     return rows
+
+
+def guide_icons(guide: ChampionGuide | None) -> list[str]:
+    """选人时就先下载好的图标：自己英雄的头像、推荐的召唤师技能，和对局中一打开就要显示的那套出装
+    （最优核心出装、出门装、鞋子、补充装备的前几件）。进了游戏不用再等。"""
+    if guide is None:
+        return []
+    urls = [guide.icon]
+    build = guide.build
+    if build is not None:
+        if build.summoners:
+            urls += build.summoners[0].icons
+        core = build.core
+        if core is not None:
+            for option in (core.items, core.starters, core.boots, *core.later[:LATER_SHOWN]):
+                if option is not None:
+                    urls += option.icons
+    return [url for url in dict.fromkeys(urls) if url]
 
 
 STYLE = f"""
@@ -371,15 +439,16 @@ def _source_tag_width() -> int:
     return max(26, *(metrics.horizontalAdvance(tr(label)) + 4 for label in SOURCE_LABEL.values()))
 
 
-def _row_widget(row: TierRow) -> QWidget:
-    """英雄列表的一行：tier、英雄名、胜率、来源；有平衡调整时下面再加一小行。"""
+def _row_widget(row: TierRow, portrait: QPixmap) -> tuple[QWidget, QLabel]:
+    """英雄列表的一行：tier、头像、英雄名、胜率、来源；有平衡调整时下面再加一小行。
+    返回这一行和头像那一格（头像下载好了再换上）。"""
     box = QWidget()
     lines = QVBoxLayout(box)
     lines.setContentsMargins(0, 0, 0, 0)
     lines.setSpacing(0)
 
     top = QHBoxLayout()
-    top.setSpacing(8)
+    top.setSpacing(6)
     badge = QLabel(row.tier or "?")
     badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
     badge.setFixedSize(24, 20)
@@ -397,7 +466,12 @@ def _row_widget(row: TierRow) -> QWidget:
     tag.setFixedWidth(_source_tag_width())
     tag.setStyleSheet(f"font-size:11px; color:{SOURCE_COLORS.get(row.source, '#c7c7d1')};")
     tag.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+    face = QLabel()
+    face.setFixedSize(PORTRAIT, PORTRAIT)
+    face.setPixmap(portrait)
+    face.setToolTip(f"{row.name} {row.title}".strip())
     top.addWidget(badge)
+    top.addWidget(face)
     top.addWidget(name, 1)
     top.addWidget(win)
     top.addWidget(tag)
@@ -409,15 +483,16 @@ def _row_widget(row: TierRow) -> QWidget:
         note.setObjectName("note")
         note.setTextFormat(Qt.TextFormat.RichText)
         note.setWordWrap(True)
-        note.setContentsMargins(32, 1, 0, 0)   # 和英雄名对齐
+        note.setContentsMargins(24 + 6 + PORTRAIT + 6, 1, 0, 0)   # 和英雄名对齐
         lines.addWidget(note)
-    return box
+    return box, face
 
 
 class TierWindow(QWidget):
     hide_requested = Signal()
 
-    def __init__(self) -> None:
+    def __init__(self, icons: IconStore | None = None) -> None:
+        """icons：头像和装备图标从哪里取；不给时不下载（只显示名字和占位，测试用）。"""
         super().__init__(
             None,
             Qt.WindowType.FramelessWindowHint
@@ -438,6 +513,9 @@ class TierWindow(QWidget):
         self._dragged = False
         self._collapsed = False
         self._later_expanded = False   # 补充装备全部列出来；点过一次就一直这样，直到点「收起」
+        self._icons = icons if icons is not None else IconStore()
+        self._icons.changed.connect(self._on_icons_changed)
+        self._portraits: list[tuple[QLabel, TierRow]] = []   # 英雄列表里的头像，下载好了换上
 
         panel = QFrame(self)
         panel.setObjectName("panel")
@@ -550,6 +628,11 @@ class TierWindow(QWidget):
         if snap == self._shown:
             return
         self._shown = snap
+        self._icons.prefetch(guide_icons(snap.guide))
+        self._render()
+
+    def _render(self) -> None:
+        snap = self._shown
         if self.mode == "in_game":
             self._show_in_game(snap.guide)
             version = snap.guide.data_version
@@ -567,9 +650,31 @@ class TierWindow(QWidget):
             if widget is not None:
                 widget.hide()
                 widget.deleteLater()
+        self._portraits = []
         for row in rows:
-            self._rows.addWidget(_row_widget(row))
+            box, face = _row_widget(row, self._portrait(row))
+            self._rows.addWidget(box)
+            self._portraits.append((face, row))
         self._rows_host.setVisible(bool(rows))
+
+    def _portrait(self, row: TierRow) -> QPixmap:
+        return self._icons.pixmap(row.icon, PORTRAIT, radius=4) or placeholder(row.name, PORTRAIT)
+
+    def _icon_html(self, url: str) -> str:
+        return self._icons.img_html(url, ITEM_ICON)
+
+    def _on_icons_changed(self) -> None:
+        """又下载好了一批图标：换上头像，出装文字重画一遍（选的出装、展开的列表都不变）。"""
+        for face, row in self._portraits:
+            face.setPixmap(self._portrait(row))
+        snap = self._shown
+        if snap is None:
+            return
+        if self.mode == "in_game":
+            self._show_in_game(snap.guide)
+        else:
+            self._set_champ_select_detail(snap)
+        self._refit()
 
     def _set_detail(self, heading: str, rows: list[tuple[str, str]]) -> None:
         self._heading.setText(heading)
@@ -588,7 +693,8 @@ class TierWindow(QWidget):
         tier = tr("{tier} 级 · ", tier=guide.tier) if guide.tier else ""
         self._status.setText(tr("{tier}胜率 {rate}", tier=tier, rate=_pct(guide.win_rate)))
         self._set_rows(())
-        self._set_detail("", in_game_rows(guide, self.build_choice, later_expanded=self._later_expanded))
+        self._set_detail("", in_game_rows(guide, self.build_choice, later_expanded=self._later_expanded,
+                                          icon=self._icon_html))
 
     @property
     def build_choice(self) -> BuildChoice:
@@ -640,8 +746,11 @@ class TierWindow(QWidget):
         self._title.setText(tr("海克斯大乱斗 · 英雄强度"))
         self._status.setText(snap.status)
         self._set_rows(snap.rows)
+        self._set_champ_select_detail(snap)
+
+    def _set_champ_select_detail(self, snap: Snapshot) -> None:
         guide = snap.guide
-        self._set_detail(guide.name if guide else "", champ_select_rows(guide) if guide else [])
+        self._set_detail(guide.name if guide else "", champ_select_rows(guide, self._icon_html) if guide else [])
 
     # ---- 最小化 ---------------------------------------------------------
 

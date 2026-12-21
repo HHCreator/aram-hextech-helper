@@ -51,6 +51,13 @@ def test_build_rows_mine_first_then_by_win_rate(fake):
     assert rows[-1].champion_id == 999999 and rows[-1].tier == ""
 
 
+def test_build_rows_carry_the_champion_portrait(fake):
+    tiers = fake.client().champion_tier_map()
+    by_id = {r.champion_id: r for r in build_rows(parse_session(load("champ_select_session")), tiers)}
+    assert by_id[157].icon == "https://data.aramkit.cn/assets/champion/157-617df344cd83.webp"
+    assert by_id[999999].icon == ""          # 没有数据的英雄没有头像，小窗画名字的第一个字
+
+
 def test_build_rows_no_duplicates_when_champion_appears_twice(fake):
     tiers = fake.client().champion_tier_map()
     state = parse_session({"localPlayerCellId": 0, "myTeam": [{"cellId": 0, "championId": 157}],

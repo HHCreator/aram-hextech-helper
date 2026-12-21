@@ -6,7 +6,8 @@
 
 - **选人阶段**：显示可选英雄在海克斯大乱斗里的强度 tier 和大乱斗平衡调整；你自己的英雄还会显示技能改动、推荐的召唤师技能和技能加点；
 - **对局中**：小窗换成你这个英雄推荐的技能加点和出装；
-- **海克斯选择界面**：认出屏幕上的几张海克斯，显示这个英雄拿每张卡的评级、胜率、选取率和收益率，全阶段数据和这一次选择（开局、7 级、11 级、15 级各一次）的数据各一行，方便对比；下面再列出每张卡和装备、海克斯的联动：和你身上的装备、这局已选的海克斯配不配，以及还可以去配哪些装备和海克斯。
+- **海克斯选择界面**：认出屏幕上的几张海克斯，显示这个英雄拿每张卡的评级、胜率、选取率和收益率，全阶段数据和这一次选择（开局、7 级、11 级、15 级各一次）的数据各一行，方便对比；下面再列出每张卡和装备、海克斯的联动：和你身上的装备、这局已选的海克斯配不配，以及还可以去配哪些装备和海克斯；
+- **云顶之弈助手（原型）**：同一个压缩包里的 `TftHelper.exe`，帮新手上手云顶之弈的置顶小窗（阵容榜、出装、每个等级的阵容和站位、海克斯强度），数据来自 [MetaTFT](https://www.metatft.com/comps)，暂时只有中文界面，见 [docs/TFT-HELPER.md](docs/TFT-HELPER.md)。
 
 数据来自 [ARAMKit](https://aramkit.cn/zh-CN)（英文站 [aramkit.com](https://aramkit.com/en-US) 是同一份数据）。本项目不是 Riot Games、腾讯或 ARAMKit 的官方产品。
 
@@ -20,7 +21,7 @@
 
 1. 到 [下载页](https://hhcreator.github.io/aram-hextech-helper/) 或 [Releases](https://github.com/HHCreator/aram-hextech-helper/releases/latest) 下载最新的 `AramHexHelper-版本号-win64.zip`
    （想试还没发布的最新改动，可以在 [Actions](https://github.com/HHCreator/aram-hextech-helper/actions/workflows/build.yml) 里点开最新一次成功的构建，下载 `AramHexHelper-win64`，需要登录 GitHub）。
-2. 解压到任意文件夹，双击里面的 `AramHexHelper.exe`。不需要安装 Python，也不需要管理员权限。同一个文件夹里还有 `使用说明.txt`、`创建快捷方式.bat` 和 `卸载.bat`。
+2. 解压到任意文件夹，双击里面的 `AramHexHelper.exe`。不需要安装 Python，也不需要管理员权限。同一个文件夹里还有云顶之弈助手 `TftHelper.exe`、`使用说明.txt`、`创建快捷方式.bat` 和 `卸载.bat`。
    想以后不用再打开这个文件夹：第一次打开时主窗口顶上会提示“创建桌面快捷方式”，点一下就行；也可以双击 `创建快捷方式.bat`，在桌面和开始菜单各放一个“海克斯大乱斗助手”。
    （不要把 exe 本身拖到桌面：它离开旁边的 `_internal` 文件夹就打不开了。）
 3. 第一次打开时 Windows 可能提示“Windows 已保护你的电脑”：这是 Windows 对没有数字签名、或者下载的人还不多的新程序的提示，不是病毒。点“更多信息”→“仍要运行”即可。签名的情况见下面的[代码签名政策](#代码签名政策code-signing-policy)。
@@ -29,8 +30,8 @@
 打开后：
 
 - **主窗口**在任务栏里，显示客户端连接、游戏语言、当前英雄、海克斯识别等状态。最小化或点关闭会收进右下角托盘，程序继续在后台运行；单击托盘图标重新打开，右键托盘图标可以退出。再次双击 exe 也只会把已经在运行的那个叫出来。
-- **选人时**自动弹出英雄强度小窗，列出你的英雄、替补席和队友的英雄，按胜率排序。每个英雄下面一行小字是它的大乱斗平衡调整（输出、承伤、急速等，绿色是加强，红色是削弱）。下面是你自己英雄的技能改动、最常用的召唤师技能和技能加点，后面是它们的胜率、选取率和比这个英雄平均胜率高多少。
-- **对局中**小窗换成你这个英雄的出装和加点：技能加点顺序、出门装、ARAMKit 排第一的核心三件（标明是暴击、坦克等哪一路）、鞋子和补充装备。补充装备默认列 ARAMKit 排名前 6 件，每件带胜率、选取率、收益率（和网页一样，是和这套核心出装的胜率比）；点 **展开全部 N 件** 列出 ARAMKit 给的全部（每套最多 20 件），点 **收起** 恢复。展开后下一局也保持展开。
+- **选人时**自动弹出英雄强度小窗，列出你的英雄、替补席和队友的英雄（带头像），按胜率排序。每个英雄下面一行小字是它的大乱斗平衡调整（输出、承伤、急速等，绿色是加强，红色是削弱）。下面是你自己英雄的技能改动、最常用的召唤师技能和技能加点，后面是它们的胜率、选取率和比这个英雄平均胜率高多少。
+- **对局中**小窗换成你这个英雄的出装和加点：技能加点顺序、出门装、ARAMKit 排第一的核心三件（标明是暴击、坦克等哪一路）、鞋子和补充装备，每件装备前面有小图标（召唤师技能也有）。补充装备默认列 ARAMKit 排名前 6 件，每件带胜率、选取率、收益率（和网页一样，是和这套核心出装的胜率比）；点 **展开全部 N 件** 列出 ARAMKit 给的全部（每套最多 20 件），点 **收起** 恢复。展开后下一局也保持展开。
 - 想换一套出装时，点核心出装下面的 **更多出装（共 N 套）**：按流派（暴击、战士、AP……）列出 ARAMKit 的每一套核心三件和它们的胜率、选取率（这一流派里出这一套的比例）、收益率，最上面一行点流派名切换。点一套就换成它，出门装、鞋子和补充装备也跟着换成这一套的。选的出装这一局一直有效，下一局恢复成排第一的那套。
 - **检查更新**：主窗口标题旁边的 **检查更新**（托盘菜单里也有“检查更新…”）。有新版本时显示发布说明，点 **立即更新** 就自动下载、核对、替换，几秒后新版本自己打开，快捷方式不用重建。只在你点的时候联网，见下面的[更新](#更新)。
 - **快捷方式**：主窗口的“快捷方式”一栏（或托盘菜单“快捷方式”）可以勾选在桌面、开始菜单放一个“海克斯大乱斗助手”，取消勾选就删掉。只有你点了才会建，卸载时一起删掉。放进开始菜单后按 Win 键搜“海克斯”就能打开；想固定到任务栏，打开后右键任务栏上的图标选“固定到任务栏”。换了新版本的文件夹后，在新版本里再勾一次，快捷方式就会改成打开新版本。
@@ -64,14 +65,14 @@
 
 识别不出来时，主窗口的“海克斯识别”和“识别到的文字”两行会说明原因（比如游戏不在前台、截到黑屏、语言不支持）。点“导出诊断文件”会弹出“另存为”窗口让你选保存位置（默认桌面），保存后自动打开所在文件夹，直接把它发给开发者就行：有海克斯截图时是 zip（诊断信息.txt + 最近一次识别的截图），没有截图就是一个 txt。这个文件只在你点按钮并选好位置后才会生成。旁边的“复制”按钮只复制文字版。
 
-数据只放在内存里，不往硬盘写文件（例外只有你点了才会发生的几件事：“创建快捷方式”建的快捷方式，“检查更新”→“立即更新”下载的新版本程序文件，以及换界面语言时在注册表里记下的语言）；每次启动从 ARAMKit 重新下载，需要联网。ARAMKit 有两个数据地址：中文站用的 data.aramkit.cn 和英文站用的 data.aramkit.com，内容完全一样。程序一启动两个一起试，用先连上的那个；正在用的出错就马上换另一个。所以 aramkit.cn 和 aramkit.com 能打开其中一个就能用。两个都连不上时程序照常运行，主窗口“数据”一行会写明每个地址错在哪，每 30 秒自动重试，网络好了不用重启。主窗口“数据”一行也会显示正在用哪个地址，诊断文件里有每个地址的成败记录。
+数据只放在内存里，不往硬盘写文件（例外只有你点了才会发生的几件事：“创建快捷方式”建的快捷方式，“检查更新”→“立即更新”下载的新版本程序文件，以及换界面语言时在注册表里记下的语言）；每次启动从 ARAMKit 重新下载，需要联网。英雄头像和装备图标也从同一个数据地址下载，同样只放在内存里（没下载完时先显示名字的第一个字）。云顶之弈助手例外：它会在 `%LOCALAPPDATA%\tft-helper` 存选的段位和英雄头像、装备图标的缓存，见 [docs/TFT-HELPER.md](docs/TFT-HELPER.md#数据)。ARAMKit 有两个数据地址：中文站用的 data.aramkit.cn 和英文站用的 data.aramkit.com，内容完全一样。程序一启动两个一起试，用先连上的那个；正在用的出错就马上换另一个。所以 aramkit.cn 和 aramkit.com 能打开其中一个就能用。两个都连不上时程序照常运行，主窗口“数据”一行会写明每个地址错在哪，每 30 秒自动重试，网络好了不用重启。主窗口“数据”一行也会显示正在用哪个地址，诊断文件里有每个地址的成败记录。
 
 ## 代码签名政策（Code signing policy）
 
-Windows 版的 `AramHexHelper.exe` 正在申请 [SignPath Foundation](https://signpath.org/) 给开源项目的免费代码签名，通过后发布的版本会签名：
+Windows 版的 `AramHexHelper.exe`（和一起打包的 `TftHelper.exe`）正在申请 [SignPath Foundation](https://signpath.org/) 给开源项目的免费代码签名，通过后发布的版本会签名：
 Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
-只签 GitHub Actions 从这个仓库源码打包出来的 exe，每次签名都由维护者手动批准。签什么、谁负责、隐私政策（程序只从 ARAMKit 下载公开数据，不上传任何个人信息）见 [代码签名政策 / Code signing policy](docs/CODE_SIGNING_POLICY.md)。
+只签 GitHub Actions 从这个仓库源码打包出来的 exe，每次签名都由维护者手动批准。签什么、谁负责、隐私政策（程序只从 ARAMKit、MetaTFT 下载公开数据，不上传任何个人信息）见 [代码签名政策 / Code signing policy](docs/CODE_SIGNING_POLICY.md)。
 
 ## 更新
 
@@ -97,10 +98,11 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 双击程序文件夹里的 `卸载.bat`，或者在主窗口 / 托盘菜单里点“卸载…”。它会：
 
-1. 关掉正在运行的助手；
-2. 删除程序文件（`AramHexHelper.exe`、`_internal`、`创建快捷方式.bat`、`卸载.bat`、`使用说明.txt`，还有更新没弄完时留下的 `_update`），文件夹空了再删文件夹（用 Windows“全部解压缩”多出来的那层 `AramHexHelper-版本号-win64` 空文件夹也会删）。文件夹里你自己放的文件不删；
+1. 关掉正在运行的助手（包括从这个文件夹打开的云顶之弈助手）；
+2. 删除程序文件（`AramHexHelper.exe`、`TftHelper.exe`、`_internal`、`创建快捷方式.bat`、`卸载.bat`、`使用说明.txt`，还有更新没弄完时留下的 `_update`），文件夹空了再删文件夹（用 Windows“全部解压缩”多出来的那层 `AramHexHelper-版本号-win64` 空文件夹也会删）。文件夹里你自己放的文件不删；
 3. 删掉指向这个程序的桌面、开始菜单快捷方式（程序里或 `创建快捷方式.bat` 建的，还有你自己建的）；
-4. 清理 Windows 自动记下的、只和本程序有关的记录：托盘图标设置、通知设置、程序名称缓存、兼容性和运行次数记录，以及指向已删除程序的开机启动项（程序自己从不加开机启动，这里只是以防你手动加过）。
+4. 清理 Windows 自动记下的、只和本程序有关的记录：托盘图标设置、通知设置、程序名称缓存、兼容性和运行次数记录，以及指向已删除程序的开机启动项（程序自己从不加开机启动，这里只是以防你手动加过）；
+5. 删掉云顶之弈助手存的段位和头像、装备图标缓存（`%LOCALAPPDATA%\tft-helper` 里的 `settings.json` 和 `icons`，文件夹空了再删文件夹）。
 
 只动当前用户自己的东西，不需要管理员权限；不碰英雄联盟的任何文件，也不删你导出的诊断文件。下载的 zip 压缩包可以自己删掉；固定到任务栏的图标右键“取消固定”。
 
@@ -112,9 +114,10 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 ARAM Mayhem Helper is a small Windows tool for League of Legends ARAM: Mayhem, using data from [ARAMKit](https://aramkit.com/en-US). It is not an official product of Riot Games, Tencent or ARAMKit.
 
-- **Champ select**: tiers and ARAM balance changes of the champions you can pick; for your own champion, ability changes, the best summoner spells and skill order.
-- **In game**: a small window with your champion's skill order and build (starter items, core items, boots, later items with win / pick / lift), and more builds to choose from.
+- **Champ select**: tiers and ARAM balance changes of the champions you can pick (with portraits); for your own champion, ability changes, the best summoner spells and skill order.
+- **In game**: a small window with your champion's skill order and build (starter items, core items, boots, later items with win / pick / lift, each with its icon), and more builds to choose from.
 - **Augment pick screen**: reads the cards on screen and shows, above each card, the rating, win rate, pick rate and lift for your champion (all stages and this pick), plus synergies with your items and augments.
+- **TFT Helper (prototype)**: `TftHelper.exe` in the same zip, an always-on-top Teamfight Tactics overlay with team comps, builds, item priority, per-level boards and augment tiers from [MetaTFT](https://www.metatft.com/comps). Chinese interface only for now. Unlike the ARAM helper, it keeps your rank filter and a cache of champion and item pictures in `%LOCALAPPDATA%\tft-helper` (removed on uninstall).
 
 Download the latest `AramHexHelper-<version>-win64.zip` from the [website](https://hhcreator.github.io/aram-hextech-helper/?lang=en) or [Releases](https://github.com/HHCreator/aram-hextech-helper/releases/latest), unzip it anywhere and double-click `AramHexHelper.exe`. No installation and no administrator rights needed. If Windows says "Windows protected your PC", click "More info" and then "Run anyway". Set the game's window mode to **Borderless** so the ratings can show on top of the game.
 
@@ -140,7 +143,8 @@ Download the latest `AramHexHelper-<version>-win64.zip` from the [website](https
 | 5 | 选人小窗加平衡调整、召唤师技能、加点；局内小窗显示出装和加点；海克斯分阶段数据 | 完成 |
 | 6 | 海克斯选择界面显示装备、海克斯联动（已有的 / 可以去配的） | 完成 |
 | 7 | 在线更新；中文 / English 界面 | 完成 |
-| 8 | 云顶之弈助手原型：阵容 / 装备 / 海克斯 / 目标阵容小窗，MetaTFT 数据；英雄头像、段位切换、各等级阵容和站位、每级搜牌次数、复制阵容代码、标出要解锁的英雄、装备优先级和优先给谁带装备、装备图标（[docs/TFT-HELPER.md](docs/TFT-HELPER.md)） | 原型 |
+| 8 | 云顶之弈助手原型：阵容 / 装备 / 海克斯 / 目标阵容小窗，MetaTFT 数据；英雄头像、段位切换、各等级阵容和站位、每级搜牌次数、复制阵容代码、标出要解锁的英雄、装备优先级和优先给谁带装备、装备图标（[docs/TFT-HELPER.md](docs/TFT-HELPER.md)） | 原型，v0.5.1 起打包成 `TftHelper.exe` |
+| 9 | 选人小窗加英雄头像；局内出装加装备和召唤师技能小图标 | 完成 |
 
 ## 开发
 
@@ -192,6 +196,7 @@ py tools\mtft.py comps               # 命令行查 MetaTFT 阵容 / 装备 / �
 ```
 
 说明见 [docs/TFT-HELPER.md](docs/TFT-HELPER.md)，数据工具见 [docs/METATFT-KIT.md](docs/METATFT-KIT.md)。
+打包时它是同一个 zip 里的第二个 exe `TftHelper.exe`（入口 [packaging/tft_launcher.py](packaging/tft_launcher.py)，和 `AramHexHelper.exe` 共用 `_internal`）。
 
 ### 打包
 
@@ -199,6 +204,7 @@ py tools\mtft.py comps               # 命令行查 MetaTFT 阵容 / 装备 / �
 py -m pip install -e ".[build]"
 py -m PyInstaller packaging/AramHexHelper.spec --noconfirm
 dist\AramHexHelper\AramHexHelper.exe --self-test   # 检查界面和文字识别模型都打包进去了
+dist\AramHexHelper\TftHelper.exe --self-test       # 云顶之弈助手：图标、小窗、图片解码
 ```
 
 GitHub Actions 会在每次推送时自动打包，并在 Windows 上跑自检、一遍真实的在线更新换文件（成功、文件被占用时恢复旧版本）和一遍真实的卸载（[build.yml](.github/workflows/build.yml)、[test_update.ps1](packaging/test_update.ps1)、[test_uninstall.ps1](packaging/test_uninstall.ps1)）。

@@ -15,6 +15,7 @@ def test_guide_has_everything_for_the_small_window(fake):
     assert [c.key for c in guide.balance.ability_changes] == ["W"]
     assert guide.build.summoners[0].names == ("闪现", "标记")
     assert guide.error == ""
+    assert guide.icon == "https://data.aramkit.cn/assets/champion/157-617df344cd83.webp"
 
 
 def test_guides_are_cached(fake):

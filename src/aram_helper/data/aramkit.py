@@ -571,6 +571,32 @@ class AramKitClient:
     def item_names(self) -> dict[int, str]:
         return self._names("items")
 
+    def _icons(self, name: str) -> dict[int, str]:
+        """某个资源文件里 id -> 图标地址（装备、召唤师技能的小图，和数据在同一个服务器上）。共用的字典，不要改动。
+
+        图标文件名里带内容哈希（例如 assets/item/3031-1dd45a28b705.webp），同一个地址的图片不会变。
+        """
+        path = self._resource_path(name)
+
+        def build() -> dict[int, str]:
+            raw = self._immutable(path)
+            origin = self.data_origin
+            return {
+                int(key): _asset(row["icon"], origin)
+                for key, row in raw.items()
+                if isinstance(row, dict) and isinstance(row.get("icon"), str) and row["icon"]
+            }
+
+        return self._derive(("icons", path), build)
+
+    def item_icons(self) -> dict[int, str]:
+        """装备 id -> 图标地址（64×64 的 webp，约 2 KB）。"""
+        return self._icons("items")
+
+    def summoner_spell_icons(self) -> dict[int, str]:
+        """召唤师技能 id -> 图标地址。"""
+        return self._icons("summoner-spells")
+
     def items(self) -> dict[int, ItemInfo]:
         """全部装备（id -> 名称、是不是鞋子）。共用的字典，不要改动。"""
         path = self._resource_path("items")
@@ -677,21 +703,29 @@ class AramKitClient:
         champion_win_rate = ((detail.get("champion") or {}).get("stats") or {}).get("winRate")
         spell_names = self.summoner_spell_names()
         item_names = self.item_names()
+        # 图标只是锦上添花：名称文件里没有图标地址（或者整理出错）时照常显示文字
+        try:
+            spell_icons = self.summoner_spell_icons()
+            item_icons = self.item_icons()
+        except (AramKitError, TypeError, ValueError):
+            spell_icons, item_icons = {}, {}
 
         def ids_of(rows: Any) -> tuple[int, ...]:
             return tuple(int(r["id"]) for r in rows or [] if isinstance(r, dict) and "id" in r)
 
-        def option(row: dict[str, Any], ids: tuple[int, ...], names: dict[int, str]) -> OptionStat:
+        def option(row: dict[str, Any], ids: tuple[int, ...], names: dict[int, str],
+                   icons: dict[int, str]) -> OptionStat:
             return OptionStat(
                 names=tuple(names.get(i, str(i)) for i in ids),
                 win_rate=row.get("winRate"),
                 pick_rate=row.get("pickRate"),
                 sample_count=row.get("sampleCount"),
                 ids=ids,
+                icons=tuple(icons.get(i, "") for i in ids),
             )
 
         summoners = tuple(
-            option(row, ids_of(row.get("spells")), spell_names)
+            option(row, ids_of(row.get("spells")), spell_names, spell_icons)
             for row in _ranked(detail.get("summoners"))
         )
         skills = tuple(
@@ -713,10 +747,11 @@ class AramKitClient:
             later = _ranked(route.get("laterItems"))
             return CoreBuild(
                 archetype=str(archetype.get("key") or ""),
-                items=option(profile, ids_of(profile.get("itemSet")), item_names),
-                starters=option(starters[0], ids_of(starters[0].get("items")), item_names) if starters else None,
-                boots=option(boots[0], ids_of([boots[0].get("item")]), item_names) if boots else None,
-                later=tuple(option(row, ids_of([row.get("item")]), item_names) for row in later),
+                items=option(profile, ids_of(profile.get("itemSet")), item_names, item_icons),
+                starters=(option(starters[0], ids_of(starters[0].get("items")), item_names, item_icons)
+                          if starters else None),
+                boots=option(boots[0], ids_of([boots[0].get("item")]), item_names, item_icons) if boots else None,
+                later=tuple(option(row, ids_of([row.get("item")]), item_names, item_icons) for row in later),
                 rank=int(profile.get("rank") or 0),
                 archetype_win_rate=archetype.get("winRate"),
                 archetype_pick_rate=archetype.get("pickRate"),

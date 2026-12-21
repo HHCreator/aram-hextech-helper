@@ -2,11 +2,12 @@ name: Build Windows app
 
 # 每次推送和 PR 都打包一次，并在 Windows 上运行 exe 自检、实际跑一遍在线更新和卸载；
 # 推送 v 开头的标签（例如 v0.2.0）时，另外发布到 GitHub Releases
-# （zip 里有 exe、创建快捷方式.bat、卸载.bat、使用说明.txt；有 docs/releases/<标签>.md 时用它当发布说明；
+# （zip 里有 AramHexHelper.exe、云顶之弈助手 TftHelper.exe、创建快捷方式.bat、卸载.bat、使用说明.txt；
+# 有 docs/releases/<标签>.md 时用它当发布说明；
 # zip 旁边再放一个 <zip>.sha256，程序里的“检查更新”下载后会核对它）。
 #
 # 代码签名（SignPath Foundation，免费给开源项目用）：仓库设置了 Actions 变量 SIGNPATH_PROJECT_SLUG 以后，
-# 推送标签时先把 AramHexHelper.exe 交给 SignPath 签名（要在 SignPath 网页上手动批准），发布的 zip 里就是签过名的 exe。
+# 推送标签时先把 AramHexHelper.exe 和 TftHelper.exe 交给 SignPath 签名（要在 SignPath 网页上手动批准），发布的 zip 里就是签过名的 exe。
 # 没设置时跳过签名，和以前一样发布未签名的版本。设置方法见 docs/SIGNPATH-SETUP.md。
 on:
   push:
@@ -47,6 +48,11 @@ jobs:
           $p = Start-Process -FilePath "dist\AramHexHelper\AramHexHelper.exe" -ArgumentList "--self-test" -Wait -PassThru
           if (Test-Path selftest.txt) { Get-Content selftest.txt -Encoding utf8 }
           if ($p.ExitCode -ne 0) { throw "exe self-test failed with exit code $($p.ExitCode)" }
+          # 云顶之弈助手（同一个文件夹，共用 _internal）
+          $env:TFT_HELPER_SELFTEST_REPORT = "$PWD\selftest-tft.txt"
+          $p = Start-Process -FilePath "dist\AramHexHelper\TftHelper.exe" -ArgumentList "--self-test" -Wait -PassThru
+          if (Test-Path selftest-tft.txt) { Get-Content selftest-tft.txt -Encoding utf8 }
+          if ($p.ExitCode -ne 0) { throw "TftHelper.exe self-test failed with exit code $($p.ExitCode)" }
           $files = Get-ChildItem dist\AramHexHelper -Recurse -File
           "Bundle size: {0:N0} MB" -f (($files | Measure-Object Length -Sum).Sum / 1MB)
           $files | Sort-Object Length -Descending | Select-Object -First 20 |
@@ -56,11 +62,14 @@ jobs:
         shell: pwsh
         run: |
           $version = [regex]::Match((Get-Content src/aram_helper/__init__.py -Raw -Encoding utf8), '__version__ = "(.+?)"').Groups[1].Value
-          $info = (Get-Item dist\AramHexHelper\AramHexHelper.exe).VersionInfo
-          $info | Format-List ProductName, ProductVersion, FileVersion, FileDescription, OriginalFilename, LegalCopyright
-          if ($info.ProductName -ne 'ARAM Hextech Helper') { throw "ProductName is '$($info.ProductName)'" }
-          if ($info.ProductVersion -ne $version) { throw "ProductVersion is '$($info.ProductVersion)', expected '$version'" }
-          if ($info.FileVersion -ne $version) { throw "FileVersion is '$($info.FileVersion)', expected '$version'" }
+          foreach ($exe in 'AramHexHelper.exe', 'TftHelper.exe') {
+            $info = (Get-Item "dist\AramHexHelper\$exe").VersionInfo
+            $info | Format-List ProductName, ProductVersion, FileVersion, FileDescription, OriginalFilename, LegalCopyright
+            if ($info.ProductName -ne 'ARAM Hextech Helper') { throw "$($exe): ProductName is '$($info.ProductName)'" }
+            if ($info.ProductVersion -ne $version) { throw "$($exe): ProductVersion is '$($info.ProductVersion)', expected '$version'" }
+            if ($info.FileVersion -ne $version) { throw "$($exe): FileVersion is '$($info.FileVersion)', expected '$version'" }
+            if ($info.OriginalFilename -ne $exe) { throw "$($exe): OriginalFilename is '$($info.OriginalFilename)'" }
+          }
       - name: Test online update script
         # 在带中文、空格、括号的路径里真的换一次文件：成功、文件被占用时恢复旧版本、新版本不完整时什么都不动
         shell: pwsh
@@ -75,13 +84,15 @@ jobs:
           path: dist/
           if-no-files-found: error
       - name: Upload exe for signing
-        # 只把我们自己的 AramHexHelper.exe 交给 SignPath 签名；_internal 里的第三方库不签
+        # 只把我们自己的两个 exe 交给 SignPath 签名；_internal 里的第三方库不签
         id: upload-exe
         if: vars.SIGNPATH_PROJECT_SLUG != '' && (startsWith(github.ref, 'refs/tags/v') || inputs.sign)
         uses: actions/upload-artifact@v4
         with:
           name: AramHexHelper-exe-unsigned
-          path: dist/AramHexHelper/AramHexHelper.exe
+          path: |
+            dist/AramHexHelper/AramHexHelper.exe
+            dist/AramHexHelper/TftHelper.exe
           if-no-files-found: error
 
   sign:
@@ -121,15 +132,17 @@ jobs:
       - name: Put the signed exe into the app folder
         shell: pwsh
         run: |
-          Copy-Item signed\AramHexHelper.exe dist\AramHexHelper\AramHexHelper.exe -Force
-          $sig = Get-AuthenticodeSignature dist\AramHexHelper\AramHexHelper.exe
-          "Status: $($sig.Status)"
-          "Signer: $($sig.SignerCertificate.Subject)"
-          "Timestamp: $($sig.TimeStamperCertificate.Subject)"
-          if ($env:GITHUB_REF -like 'refs/tags/v*' -and $sig.Status -ne 'Valid') {
-            throw "the exe is not validly signed: $($sig.Status) $($sig.StatusMessage)"
+          foreach ($exe in 'AramHexHelper.exe', 'TftHelper.exe') {
+            Copy-Item "signed\$exe" "dist\AramHexHelper\$exe" -Force
+            $sig = Get-AuthenticodeSignature "dist\AramHexHelper\$exe"
+            "$($exe) Status: $($sig.Status)"
+            "Signer: $($sig.SignerCertificate.Subject)"
+            "Timestamp: $($sig.TimeStamperCertificate.Subject)"
+            if ($env:GITHUB_REF -like 'refs/tags/v*' -and $sig.Status -ne 'Valid') {
+              throw "$exe is not validly signed: $($sig.Status) $($sig.StatusMessage)"
+            }
+            if ($sig.Status -eq 'NotSigned') { throw "SignPath returned an unsigned $exe" }
           }
-          if ($sig.Status -eq 'NotSigned') { throw "SignPath returned an unsigned exe" }
       - name: Self-test the signed exe
         # 确认签名后 exe 还能正常打开（PyInstaller 的 exe 后面附带了程序数据）
         shell: pwsh
@@ -138,6 +151,10 @@ jobs:
           $p = Start-Process -FilePath "dist\AramHexHelper\AramHexHelper.exe" -ArgumentList "--self-test" -Wait -PassThru
           if (Test-Path selftest.txt) { Get-Content selftest.txt -Encoding utf8 }
           if ($p.ExitCode -ne 0) { throw "signed exe self-test failed with exit code $($p.ExitCode)" }
+          $env:TFT_HELPER_SELFTEST_REPORT = "$PWD\selftest-tft.txt"
+          $p = Start-Process -FilePath "dist\AramHexHelper\TftHelper.exe" -ArgumentList "--self-test" -Wait -PassThru
+          if (Test-Path selftest-tft.txt) { Get-Content selftest-tft.txt -Encoding utf8 }
+          if ($p.ExitCode -ne 0) { throw "signed TftHelper.exe self-test failed with exit code $($p.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
           name: AramHexHelper-win64-signed
@@ -178,7 +195,7 @@ jobs:
               for path in sorted(src.rglob("*")):
                   z.write(path, Path("AramHexHelper") / path.relative_to(src))
           names = zipfile.ZipFile(sys.argv[1]).namelist()
-          for need in ("AramHexHelper/AramHexHelper.exe", "AramHexHelper/创建快捷方式.bat",
+          for need in ("AramHexHelper/AramHexHelper.exe", "AramHexHelper/TftHelper.exe", "AramHexHelper/创建快捷方式.bat",
                        "AramHexHelper/卸载.bat", "AramHexHelper/使用说明.txt"):
               assert need in names, need
           print(f"{len(names)} entries")
@@ -199,7 +216,7 @@ jobs:
             echo
             echo "---"
             if [ "$SIGNED" = "true" ]; then
-              echo "AramHexHelper.exe 已数字签名，发布者显示为 SignPath Foundation。"
+              echo "AramHexHelper.exe 和 TftHelper.exe 已数字签名，发布者显示为 SignPath Foundation。"
               echo "Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)."
               echo
             fi

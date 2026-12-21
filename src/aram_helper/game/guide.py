@@ -33,6 +33,7 @@ class ChampionGuide:
     build: ChampionBuild | None = None
     error: str = ""                  # 出装等数据没加载出来时的原因
     data_version: str = ""           # ARAMKit 数据版本，例如 16.23
+    icon: str = ""                   # 英雄头像的地址
 
 
 class GuideBook:
@@ -84,4 +85,5 @@ class GuideBook:
             build=build,
             error=error,
             data_version=version,
+            icon=info.icon if info else "",
         )
