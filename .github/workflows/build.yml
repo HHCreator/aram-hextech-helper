@@ -2,7 +2,7 @@ name: Build Windows app
 
 # 每次推送和 PR 都打包一次，并在 Windows 上运行 exe 自检、实际跑一遍在线更新和卸载；
 # 推送 v 开头的标签（例如 v0.2.0）时，另外发布到 GitHub Releases
-# （zip 里有 AramHexHelper.exe、云顶之弈助手 TftHelper.exe、创建快捷方式.bat、卸载.bat、使用说明.txt；
+# （zip 里有 AramHexHelper.exe、TftHelper.exe〔云顶之弈助手已单独发布的提示〕、创建快捷方式.bat、卸载.bat、使用说明.txt；
 # 有 docs/releases/<标签>.md 时用它当发布说明；
 # zip 旁边再放一个 <zip>.sha256，程序里的“检查更新”下载后会核对它）。
 #
@@ -48,7 +48,7 @@ jobs:
           $p = Start-Process -FilePath "dist\AramHexHelper\AramHexHelper.exe" -ArgumentList "--self-test" -Wait -PassThru
           if (Test-Path selftest.txt) { Get-Content selftest.txt -Encoding utf8 }
           if ($p.ExitCode -ne 0) { throw "exe self-test failed with exit code $($p.ExitCode)" }
-          # 云顶之弈助手（同一个文件夹，共用 _internal）
+          # TftHelper.exe：云顶之弈助手已单独发布（HHCreator/tft-helper）的提示，同一个文件夹，共用 _internal
           $env:TFT_HELPER_SELFTEST_REPORT = "$PWD\selftest-tft.txt"
           $p = Start-Process -FilePath "dist\AramHexHelper\TftHelper.exe" -ArgumentList "--self-test" -Wait -PassThru
           if (Test-Path selftest-tft.txt) { Get-Content selftest-tft.txt -Encoding utf8 }

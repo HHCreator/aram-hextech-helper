@@ -1,8 +1,8 @@
-"""PyInstaller 的入口：双击 TftHelper.exe 就打开云顶之弈助手的小窗（和大乱斗助手放在同一个文件夹，共用 _internal）。"""
+"""PyInstaller 的入口：TftHelper.exe 只提示云顶之弈助手已经单独发布（见 src/aram_helper/tft_moved.py）。"""
 
 import sys
 
-from tft_helper.__main__ import main
+from aram_helper.tft_moved import main
 
 if __name__ == "__main__":
     sys.exit(main())

@@ -4,8 +4,9 @@
 把打包好的程序复制两份到带中文、空格和括号的路径里，造一些 Windows 会记下的痕迹（同时造一些别的程序的
 痕迹作对照），然后：
   0. 像用户一样双击 A 的“创建快捷方式.bat”：桌面和开始菜单里要出现指向 A 的“海克斯大乱斗助手”；
-  A. 启动程序和一起打包的云顶之弈助手，像用户一样双击“卸载.bat”：两个都要被关掉，文件夹（连同外面以压缩包
-     命名的那层）要被删掉，上面建的快捷方式、云顶之弈助手的设置和图标缓存也要删掉；
+  A. 启动程序和 TftHelper.exe（云顶之弈助手已单独发布的提示），像用户一样双击“卸载.bat”：两个都要被关掉，
+     文件夹（连同外面以压缩包命名的那层）要被删掉，上面建的快捷方式也要删掉；单独的云顶之弈助手的设置和
+     图标缓存（%LOCALAPPDATA%\tft-helper）不是本程序的，要留着；
   B. 文件夹里多放一个用户自己的文件，从“程序里卸载”的方式（-WaitPid）运行脚本：
      程序文件删掉，用户文件和文件夹留着。
 最后检查只有本程序的痕迹被清理，别的程序的都还在。TftHelper.exe 这个名字别的程序也可能用，所以 A 卸载时
@@ -69,7 +70,7 @@ function ConvertTo-Rot13([string]$Text) {
 
 # ---- 打包结果里该有的文件 ----
 foreach ($name in 'AramHexHelper.exe', 'TftHelper.exe', '创建快捷方式.bat', '卸载.bat', '使用说明.txt',
-                  '_internal\aram_helper\assets\uninstall.ps1', '_internal\tft_helper\assets\icon.png') {
+                  '_internal\aram_helper\assets\uninstall.ps1') {
     Check (Test-Path -LiteralPath (Join-Path $appA $name)) "打包结果里有 $name"
 }
 foreach ($bat in '创建快捷方式.bat', '卸载.bat') {
@@ -139,7 +140,7 @@ Set-Value $run 'KeepOtherTest' "`"$other`""
 foreach ($name in '海克斯大乱斗助手', 'AramHexHelper') { Set-Value "Software\$name" 'Test' 1 'DWord' }
 $qtCache = Join-Path $env:LOCALAPPDATA '海克斯大乱斗助手\cache'
 New-Item -ItemType Directory -Force -Path $qtCache | Out-Null
-# 云顶之弈助手的设置和图标缓存（头像在 icons 里，装备图标在 icons\items 里，都要删）；开发用的查询工具缓存 kit-cache 不是程序的（留着，文件夹也留着）
+# 单独的云顶之弈助手（HHCreator/tft-helper）的设置和图标缓存：不是本程序的，都要留着
 $tftData = Join-Path $env:LOCALAPPDATA 'tft-helper'
 New-Item -ItemType Directory -Force -Path (Join-Path $tftData 'icons\items'), (Join-Path $tftData 'kit-cache') | Out-Null
 Set-Content -LiteralPath (Join-Path $tftData 'settings.json') -Value '{"rank": "PLATINUM+"}'
@@ -216,8 +217,8 @@ $tftProcA = Start-Process -FilePath $tftA -PassThru
 Start-Sleep -Seconds 8
 $runningA = -not $procA.HasExited
 $tftRunningA = -not $tftProcA.HasExited
-Write-Host "程序 A 启动后在运行：$runningA；云顶之弈助手 A 在运行：$tftRunningA"
-Check $tftRunningA '云顶之弈助手 A 能打开（启动 8 秒后还在运行）'
+Write-Host "程序 A 启动后在运行：$runningA；A 的 TftHelper.exe（提示）在运行：$tftRunningA"
+Check $tftRunningA 'A 的 TftHelper.exe 能打开（提示框等着点，启动 8 秒后还在运行）'
 
 $batA = Join-Path $appA '卸载.bat'
 Start-Process -FilePath $batA -ArgumentList '-Silent' -WorkingDirectory $appA
@@ -234,7 +235,7 @@ while ((Get-Date) -lt $deadline) {
 Start-Sleep -Seconds 1
 Check ($seen -or -not (Test-Path -LiteralPath $exeA)) '卸载.bat 启动了卸载脚本'
 if ($runningA) { Check $procA.HasExited '正在运行的程序被关掉了' }
-if ($tftRunningA) { Check $tftProcA.HasExited '正在运行的云顶之弈助手被关掉了' }
+if ($tftRunningA) { Check $tftProcA.HasExited '正在运行的 TftHelper.exe 被关掉了' }
 Check (-not (Test-Path -LiteralPath $appA)) "程序文件夹 A 被删掉了"
 Check (-not (Test-Path -LiteralPath $parentA)) '外面以压缩包命名的空文件夹也被删掉了'
 Check (Test-Path -LiteralPath $root) '再外面一层不是本程序的文件夹留着'
@@ -261,8 +262,8 @@ Check (Test-Value $mui "$tftB.FriendlyAppName") 'B 的云顶之弈助手的程�
 Check (-not (Test-Value $ua (ConvertTo-Rot13 $tftA))) '清理了 A 的云顶之弈助手的运行次数记录'
 Check (Test-Value $ua (ConvertTo-Rot13 $tftB)) 'B 的云顶之弈助手的运行次数记录还在'
 Check (Test-Value $ua (ConvertTo-Rot13 $otherTft)) '别的程序的 TftHelper.exe 的运行次数记录还在'
-Check (-not (Test-Path -LiteralPath (Join-Path $tftData 'settings.json'))) '删掉了云顶之弈助手的设置'
-Check (-not (Test-Path -LiteralPath (Join-Path $tftData 'icons'))) '删掉了云顶之弈助手的头像和装备图标缓存'
+Check (Test-Path -LiteralPath (Join-Path $tftData 'settings.json')) '单独的云顶之弈助手的设置留着'
+Check (Test-Path -LiteralPath (Join-Path $tftData 'icons\items\tft_item_infinityedge.png')) '单独的云顶之弈助手的图标缓存留着'
 Check (Test-Path -LiteralPath (Join-Path $tftData 'kit-cache\keep.json')) '云顶之弈助手文件夹里别的东西留着'
 Check (-not (Test-Path -LiteralPath $linkA)) '删掉了指向已删除程序的快捷方式'
 Check (Test-Path -LiteralPath $linkB) '指向另一份还在的程序的快捷方式留着'

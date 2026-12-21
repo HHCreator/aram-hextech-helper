@@ -1295,50 +1295,26 @@ def test_tray_menu_has_shortcut_options(qapp, tmp_path, monkeypatch):
             w.deleteLater()
 
 
-def test_tray_menu_opens_the_tft_helper(qapp, monkeypatch):
-    import sys
-
+def test_tray_menu_opens_the_tft_helper_download_page(qapp, monkeypatch):
+    # 云顶之弈助手现在是单独的软件（HHCreator/tft-helper），托盘菜单里只留一个打开它下载页的入口
     from aram_helper.ui import app as app_module
 
     monkeypatch.setattr(app_module.QSystemTrayIcon, "isSystemTrayAvailable", staticmethod(lambda: True))
     h = app_module.HelperApp(qapp, start_worker=False)
     try:
-        launched, messages = [], []
+        opened, launched = [], []
+        h.open_url = opened.append
         h.launch_process = lambda command, env: launched.append(command)
-        h.inform = lambda title, text: messages.append((title, text))
         actions = h.tray.contextMenu().actions()
         texts = [a.text() for a in actions]
-        assert texts.index("打开云顶之弈助手") < texts.index("快捷方式")
-        actions[texts.index("打开云顶之弈助手")].trigger()
-        assert launched == [[sys.executable, "-m", "tft_helper"]] and messages == []   # 从源码运行
-
-        h.tft_command = lambda: None   # 打包后的文件夹里没有 TftHelper.exe
-        assert h.open_tft_helper() is False
-        assert messages[-1][0] == "云顶之弈助手" and "没有 TftHelper.exe" in messages[-1][1]
-
-        def broken(command, env):
-            raise OSError("拒绝访问")
-
-        h.tft_command = lambda: [r"C:\Games\AramHexHelper\TftHelper.exe"]
-        h.launch_process = broken
-        assert h.open_tft_helper() is False
-        assert "拒绝访问" in messages[-1][1]
+        assert "打开云顶之弈助手" not in texts
+        assert texts.index("下载云顶之弈助手…") < texts.index("快捷方式")
+        actions[texts.index("下载云顶之弈助手…")].trigger()
+        assert opened == ["https://github.com/HHCreator/tft-helper/releases/latest"] and launched == []
     finally:
         h.tray.hide()
         for w in (h.main, h.tier, h.overlay):
             w.deleteLater()
-
-
-def test_tft_command_points_next_to_the_exe_when_packaged(tmp_path, monkeypatch):
-    from aram_helper.ui import app as app_module
-
-    exe = tmp_path / "AramHexHelper.exe"
-    exe.write_bytes(b"MZ")
-    monkeypatch.setattr(app_module.sys, "frozen", True, raising=False)
-    monkeypatch.setattr(app_module.sys, "executable", str(exe))
-    assert app_module.tft_command() is None
-    (tmp_path / "TftHelper.exe").write_bytes(b"MZ")
-    assert app_module.tft_command() == [str(tmp_path / "TftHelper.exe")]
 
 
 def test_overlay_marks_card_that_was_not_recognized(helper, fake):

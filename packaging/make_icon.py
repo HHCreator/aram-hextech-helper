@@ -1,7 +1,8 @@
 """生成程序图标。
 
     py packaging/make_icon.py          # 海克斯大乱斗助手 src/aram_helper/assets/icon.png（紫色六边形 + 金色宝石）
-    py packaging/make_icon.py --tft    # 云顶之弈助手 src/tft_helper/assets/icon.png（青色六边形 + 三个金色小六边形，像棋盘）
+    py packaging/make_icon.py --tft    # TftHelper.exe（云顶之弈助手已单独发布的提示）的 packaging/tft-icon.png
+                                       # （青色六边形 + 三个金色小六边形，像棋盘；和 HHCreator/tft-helper 里云顶之弈助手的图标一样）
 
 图标已经提交在仓库里，只有想改图标时才需要重新运行。
 """
@@ -17,7 +18,7 @@ from PIL import Image, ImageDraw
 SIZE = 256
 SCALE = 4  # 先画大图再缩小，边缘更平滑
 OUT = Path(__file__).resolve().parents[1] / "src" / "aram_helper" / "assets" / "icon.png"
-TFT_OUT = Path(__file__).resolve().parents[1] / "src" / "tft_helper" / "assets" / "icon.png"
+TFT_OUT = Path(__file__).resolve().parent / "tft-icon.png"
 
 
 def hexagon(cx: float, cy: float, r: float) -> list[tuple[float, float]]:

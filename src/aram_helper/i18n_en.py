@@ -221,17 +221,18 @@ EN: dict[str, str] = {
     "重启助手": "Restarting the helper",
     "程序已启动（%s）": "Helper started (%s)",
     "已设为%s：游戏要用 CPU 时先让游戏用": "Set to %s: the game gets the CPU first when it needs it",
+    "下载云顶之弈助手…": "Download TFT Helper…",
+    "云顶之弈的阵容推荐小窗（只有中文）现在是单独的软件，点这里打开它的下载页":
+        "The team comp overlay for Teamfight Tactics (Chinese only) is now a separate app. Opens its download page",
+    "已打开云顶之弈助手的下载页": "Opened the TFT Helper download page",
+
+    # ---- tft_moved.py（TftHelper.exe：云顶之弈助手已单独发布的提示）----
     "云顶之弈助手": "TFT Helper",
-    "打开云顶之弈助手": "Open TFT Helper (Chinese only)",
-    "云顶之弈的阵容推荐小窗（原型，只有中文）。它是单独的程序，也可以直接双击程序文件夹里的 TftHelper.exe":
-        "Team comp overlay for Teamfight Tactics (prototype, Chinese only). It is a separate program: "
-        "you can also double-click TftHelper.exe in the program folder",
-    "程序文件夹里没有 TftHelper.exe。\n到下载页下载完整的新版本，解压到新的文件夹再用。":
-        "TftHelper.exe is not in the program folder.\n"
-        "Download the full new version from the download page and unzip it into a new folder.",
-    "打不开云顶之弈助手：%s": "Couldn't open the TFT Helper: %s",
-    "打不开云顶之弈助手：{error}": "Couldn't open the TFT Helper: {error}",
-    "已打开云顶之弈助手": "Opened the TFT Helper",
+    "云顶之弈助手现在是单独的软件，不再和海克斯大乱斗助手放在一起。\n"
+    "到它的下载页下载 TftHelper-版本号-win64.zip，解压后打开里面的 TftHelper.exe。以前选的段位会接着用。":
+        "The TFT Helper is now a separate app and no longer comes with the ARAM Mayhem Helper.\n"
+        "Download TftHelper-<version>-win64.zip from its download page, unzip it and open TftHelper.exe. "
+        "The rank filter you picked carries over.",
 
     # ---- ui/augment_overlay.py ----
     "已有": "Owned",

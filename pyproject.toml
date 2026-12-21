@@ -34,15 +34,12 @@ winrt = [
 
 [project.scripts]
 aram-helper = "aram_helper.__main__:main"
-# 云顶之弈助手原型（src/tft_helper，说明见 docs/TFT-HELPER.md）
-tft-helper = "tft_helper.__main__:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
 aram_helper = ["assets/*.png", "assets/*.ps1"]
-tft_helper = ["assets/*.png"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
