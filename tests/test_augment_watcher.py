@@ -133,7 +133,7 @@ class ManualExecutor:
 @pytest.fixture
 def env(fake):
     live = FakeLive()
-    state = {"window": GameWindow(GAME, True), "now": 0.0, "live": live, "cursor": None}
+    state = {"window": GameWindow(GAME, True), "now": 0.0, "live": live, "cursor": None, "own": ()}
     engine, grabber = FakeEngine(), FakeGrabber()
 
     def build(make_engine=lambda: engine, live_key="Yasuo", executor=None, locale="zh-CN"):
@@ -146,6 +146,7 @@ def env(fake):
             make_live_client=lambda: live,
             clock=lambda: state["now"],
             cursor=lambda: state["cursor"],
+            own_areas=lambda: state["own"],
             synergy_executor=executor or ImmediateExecutor(),
         )
 
@@ -920,3 +921,50 @@ def test_synergy_turned_off_skips_the_work(env, fake):
     state["now"] += REFRESH_S
     snap = watcher.poll(157, synergy=True)                # 重新打开：下次重新识别时补上
     assert snap.cards[0].synergy is not None
+
+
+# ---- 截图里有本程序自己的小窗和评级标签 -------------------------------------------
+
+
+def test_own_windows_are_blacked_out_before_recognition(env):
+    state, engine, grabber, build = env
+    # 小窗贴着屏幕右边，上下都比横带长；标签只有下半截在横带里
+    state["own"] = (Rect(BAND.left + BAND.width - 180, GAME.top, 400, 700), Rect(BAND.left + 300, BAND.top - 60, 264, 100))
+    engine.lines = three_cards()
+    snap = build().poll(157)
+    assert len(snap.cards) == 3
+    image, color = snap.capture, grabber.color
+    right = BAND.width - 180
+    assert image.getpixel((right, 0)) == image.getpixel((BAND.width - 1, BAND.height - 1)) == (0, 0, 0)
+    assert image.getpixel((right - 1, 60)) == color
+    assert image.getpixel((300, 0)) == image.getpixel((563, 39)) == (0, 0, 0)
+    assert image.getpixel((300, 40)) == image.getpixel((564, 0)) == image.getpixel((299, 0)) == color
+
+
+def test_changes_inside_the_small_window_do_not_trigger_recognition(env):
+    state, engine, grabber, build = env
+    third = title("罪恶快感", 0.7)
+    x = round(third.x)
+    state["own"] = (Rect(BAND.left + x, BAND.top, 400, BAND.height),)   # 小窗拖到了第三张卡上
+    engine.lines = three_cards()
+    watcher = build()
+    first = watcher.poll(157)
+    grabber.patches = [((x, 0, x + 200, BAND.height), (250, 250, 250))]   # 小窗里的内容变了
+    state["now"] += 0.25
+    assert watcher.poll(157) is first and engine.calls == 1
+
+
+def test_recognition_goes_on_when_own_windows_cannot_be_located(env, caplog):
+    state, engine, grabber, build = env
+    engine.lines = three_cards()
+    watcher = build()
+
+    def broken():
+        raise OSError("查不到")
+
+    watcher._own_areas = broken
+    with caplog.at_level("WARNING"):
+        assert len(watcher.poll(157).cards) == 3
+        state["now"] += REFRESH_S
+        watcher.poll(157)
+    assert [r.getMessage() for r in caplog.records].count("查询自己的窗口位置失败：查不到") == 1

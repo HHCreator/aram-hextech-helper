@@ -1,14 +1,17 @@
 """从 OCR 结果里认出海克斯选择界面上的几张卡。
 
 不靠固定坐标：只截屏幕中间一条横带（卡片标题所在的高度），把每行文字和
-ARAMKit 的海克斯名称比对。至少认出两张、而且标题高度一致，才算选择界面真的打开了，
-这样平时画面上偶然出现的文字不会误报。卡片按从左到右的顺序返回。
+ARAMKit 的海克斯名称比对。至少认出两张、标题高度一致、而且左右位置像一排卡，才算选择界面
+真的打开了，这样平时画面上偶然出现的文字不会误报。卡片按从左到右的顺序返回。
 
 英文名称比较长，标题可能折成两行（例如 Courage of the / Colossus），四张卡时卡片窄，
 甚至折成三行，所以上下紧挨着、左右对齐的两三行也会拼起来再匹配一次。
 
-卡片总是左右对称地排在画面正中（平时三张，“音乐大师”场地四张）。认出的几张如果
-不对称，就能推算出漏掉的那张在哪（missing_slots），交给调用方把那一张单独截出来放大再认。
+卡片总是左右对称地排在画面正中（平时三张，“音乐大师”场地四张）。这有两个用处：
+- 站不到卡片位置上的文字不算卡。比如画面右边一列装备名里的“风暴狂涌”“海克斯科技枪刃”，
+  很像海克斯“升级：风暴狂涌”“海克斯科技龙魂”，但它们上下叠在一起，又不在卡片的位置上；
+- 认出的几张如果不对称，就能推算出漏掉的那张在哪（missing_slots），交给调用方把那一张
+  单独截出来放大再认。
 
 标题位置参考 1920×1080 的真实截图：三张或四张卡的标题都在画面高度约 39%~40% 处。
 横带只截到标题和下面一行（折行的标题、标签），不截卡片说明：说明文字行数多，
@@ -18,6 +21,7 @@ ARAMKit 的海克斯名称比对。至少认出两张、而且标题高度一致
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import combinations
 from statistics import median
 from typing import Iterable
 
@@ -48,6 +52,8 @@ TYPICAL_SPACING = 0.34
 SLOT_FIT = 0.2
 # 单独识别一张卡时，标题中心离这张卡的中心最多差多少（占间距的比例）
 SLOT_SEARCH = 0.3
+# 挑哪几行文字是卡片时，最多考虑这么多行（像海克斯名称的文字一般只有几行，防止组合太多）
+MAX_CANDIDATES = 10
 
 
 def ocr_scale(game_height: int) -> float:
@@ -146,9 +152,13 @@ def _candidates(lines: list[OcrLine], index: AugmentIndex) -> list[tuple[Detecte
     return found + joined
 
 
+def _image_height(band_height: float) -> float:
+    """由截取区域的高度换算整个游戏画面的高度。"""
+    return band_height / (TITLE_BAND[3] - TITLE_BAND[1])
+
+
 def _row_tolerance(band_height: float) -> float:
-    image_height = band_height / (TITLE_BAND[3] - TITLE_BAND[1])
-    return image_height * SAME_ROW_TOLERANCE
+    return _image_height(band_height) * SAME_ROW_TOLERANCE
 
 
 def _rows(cards: list[DetectedCard]) -> tuple[float, ...]:
@@ -159,8 +169,43 @@ def _on_row(card: DetectedCard, rows: tuple[float, ...], tolerance: float) -> bo
     return any(abs(a - r) <= tolerance for a, r in zip(card.anchors, rows))
 
 
-def detect_cards(lines: Iterable[OcrLine], index: AugmentIndex, band_height: float) -> list[DetectedCard]:
-    """band_height 是截取区域的像素高度，用来换算“同一排”的容差。"""
+def _same_row(cards: Iterable[DetectedCard], tolerance: float) -> list[DetectedCard]:
+    """只留下和大多数标题在同一排的。"""
+    cards = list(cards)
+    if not cards:
+        return []
+    rows = _rows(cards)
+    return [c for c in cards if _on_row(c, rows, tolerance)]
+
+
+def _pick_row(cards: list[DetectedCard], band_width: float, band_height: float) -> list[DetectedCard]:
+    """从像海克斯名称的几行文字里挑出真正的一排卡：同一排、而且都站在卡片的位置上，张数越多越好。
+
+    cards 按分数从高到低排。高度和左右位置要一起看：先按多数定哪一排的话，别处的文字多了会把真的卡挤掉。
+    """
+    tolerance = _row_tolerance(band_height)
+    game_height = _image_height(band_height)
+    cards = cards[:MAX_CANDIDATES]
+    for size in range(min(MAX_CARDS, len(cards)), MIN_CARDS - 1, -1):
+        rows = [
+            group for group in combinations(cards, size)
+            if len(_same_row(group, tolerance)) == size
+            and _layout([c.line.cx for c in group], band_width, game_height) is not None
+        ]
+        if rows:
+            return list(max(rows, key=lambda group: sum(c.match.score for c in group)))
+    # 怎么挑都排不成对称的一排（没见过的版面）：同一排有三张以上左右错开的标题，仍然算
+    columns: list[DetectedCard] = []
+    for card in _same_row(cards, tolerance):
+        if not any(_overlap_x(card.line, other.line) for other in columns):
+            columns.append(card)
+    return columns[:MAX_CARDS] if len(columns) >= MIN_LAYOUT_CARDS else []
+
+
+def detect_cards(
+    lines: Iterable[OcrLine], index: AugmentIndex, band_width: float, band_height: float
+) -> list[DetectedCard]:
+    """band_width、band_height 是截取区域的像素大小，用来换算“同一排”的容差和卡片的位置。"""
     lines = list(lines)
     # 分数高的先占（同分时两行拼起来的优先）：一行文字只能属于一张卡，一个海克斯也只出现一次
     ranked = sorted(_candidates(lines, index), key=lambda c: (c[0].match.score, len(c[1])), reverse=True)
@@ -174,24 +219,14 @@ def detect_cards(lines: Iterable[OcrLine], index: AugmentIndex, band_height: flo
         used_ids.add(aid)
         used_lines |= members
         cards.append(card)
-    if len(cards) < MIN_CARDS:
-        return []
-
-    # 只保留和大多数标题在同一排的
-    rows = _rows(cards)
-    tolerance = _row_tolerance(band_height)
-    cards = [c for c in cards if _on_row(c, rows, tolerance)]
-    if len(cards) < MIN_CARDS:
-        return []
-
-    cards.sort(key=lambda c: c.line.cx)
-    if len(cards) > MAX_CARDS:
-        cards = sorted(cards, key=lambda c: c.match.score, reverse=True)[:MAX_CARDS]
-        cards.sort(key=lambda c: c.line.cx)
-    return cards
+    return sorted(_pick_row(cards, band_width, band_height), key=lambda c: c.line.cx)
 
 
-# ---- 漏掉的卡 -----------------------------------------------------------------
+# ---- 卡片的位置 ---------------------------------------------------------------
+
+
+def _overlap_x(a: OcrLine, b: OcrLine) -> bool:
+    return a.x < b.x + b.w and b.x < a.x + a.w
 
 
 def _assign(centers: list[float], slots: list[float], tolerance: float) -> set[int] | None:
@@ -205,15 +240,14 @@ def _assign(centers: list[float], slots: list[float], tolerance: float) -> set[i
     return taken
 
 
-def missing_slots(cards: list[DetectedCard], band_width: float, game_height: float) -> list[Slot]:
-    """按“卡片左右对称地排在画面正中”推算还有哪几张没认出来。
+def _layout(centers: Iterable[float], band_width: float, game_height: float) -> tuple[list[Slot], set[int]] | None:
+    """这几个标题是一排对称的三张或四张卡里的哪几张：(这一排所有卡的位置, 认出的是第几个)。
 
-    认出的卡正好是一排对称的三张或四张时返回空列表；怎么排都解释不了（比如认错了位置）
-    时也返回空列表，不瞎猜。
+    怎么排都解释不了时返回 None。
     """
-    centers = sorted(c.line.cx for c in cards)
+    centers = sorted(centers)
     if len(centers) < MIN_CARDS:
-        return []
+        return None
     lo, hi = SLOT_SPACING[0] * game_height, SLOT_SPACING[1] * game_height
     spacings: set[float] = set()
     for a, b in zip(centers, centers[1:]):
@@ -229,8 +263,24 @@ def missing_slots(cards: list[DetectedCard], band_width: float, game_height: flo
                 continue
             taken = _assign(centers, slots, SLOT_FIT * spacing)
             if taken is not None:
-                return [Slot(x, spacing) for i, x in enumerate(slots) if i not in taken]
-    return []
+                return [Slot(x, spacing) for x in slots], taken
+    return None
+
+
+# ---- 漏掉的卡 -----------------------------------------------------------------
+
+
+def missing_slots(cards: list[DetectedCard], band_width: float, game_height: float) -> list[Slot]:
+    """按“卡片左右对称地排在画面正中”推算还有哪几张没认出来。
+
+    认出的卡正好是一排对称的三张或四张时返回空列表；怎么排都解释不了（没见过的版面）
+    时也返回空列表，不瞎猜。
+    """
+    layout = _layout([c.line.cx for c in cards], band_width, game_height)
+    if layout is None:
+        return []
+    slots, taken = layout
+    return [slot for i, slot in enumerate(slots) if i not in taken]
 
 
 def slot_crop(slot: Slot, band_width: int, band_height: int) -> tuple[int, int, int, int]:

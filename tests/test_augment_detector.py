@@ -52,7 +52,7 @@ def test_three_cards_with_tags_and_descriptions(index):
         line("神射法师", 0.663, 0.391),
         line("物理伤害。", 0.669, 0.441, h=0.013),
     ]
-    assert names(detect_cards(lines, index, BAND_HEIGHT)) == ["弹跳蜜蜂", "超凡邪恶", "神射法师"]
+    assert names(detect_cards(lines, index, BAND_WIDTH, BAND_HEIGHT)) == ["弹跳蜜蜂", "超凡邪恶", "神射法师"]
 
 
 def test_four_cards_with_ocr_errors(index):
@@ -62,16 +62,16 @@ def test_four_cards_with_ocr_errors(index):
         line("明使者的坚决", 0.561, 0.398),   # 漏了第一个字
         line("升级:贪欲九头蛇", 0.754, 0.398),  # 半角冒号
     ]
-    assert names(detect_cards(lines, index, BAND_HEIGHT)) == ["坦克引擎", "弹球", "黎明使者的坚决", "升级：贪欲九头蛇"]
+    assert names(detect_cards(lines, index, BAND_WIDTH, BAND_HEIGHT)) == ["坦克引擎", "弹球", "黎明使者的坚决", "升级：贪欲九头蛇"]
 
 
 def test_two_readable_cards_are_enough(index):
     lines = [line("升级：收集者", 0.464, 0.396), line("升级：死亡之舞", 0.659, 0.396)]
-    assert len(detect_cards(lines, index, BAND_HEIGHT)) == 2
+    assert len(detect_cards(lines, index, BAND_WIDTH, BAND_HEIGHT)) == 2
 
 
 def test_single_card_is_not_a_selection_screen(index):
-    assert detect_cards([line("不祥契约", 0.3, 0.39)], index, BAND_HEIGHT) == []
+    assert detect_cards([line("不祥契约", 0.3, 0.39)], index, BAND_WIDTH, BAND_HEIGHT) == []
 
 
 def test_text_on_another_row_is_ignored(index):
@@ -80,16 +80,16 @@ def test_text_on_another_row_is_ignored(index):
         line("弹球", 0.4, 0.39),
         line("大力", 0.6, 0.45),   # 不在标题那一排
     ]
-    assert names(detect_cards(lines, index, BAND_HEIGHT)) == ["坦克引擎", "弹球"]
+    assert names(detect_cards(lines, index, BAND_WIDTH, BAND_HEIGHT)) == ["坦克引擎", "弹球"]
 
 
 def test_same_augment_read_twice_kept_once(index):
     lines = [line("坦克引擎", 0.2, 0.39), line("坦克引警", 0.2, 0.392), line("弹球", 0.4, 0.39)]
-    assert names(detect_cards(lines, index, BAND_HEIGHT)) == ["坦克引擎", "弹球"]
+    assert names(detect_cards(lines, index, BAND_WIDTH, BAND_HEIGHT)) == ["坦克引擎", "弹球"]
 
 
 def test_nothing_on_screen(index):
-    assert detect_cards([line("在离开基地", 0.85, 0.42)], index, BAND_HEIGHT) == []
+    assert detect_cards([line("在离开基地", 0.85, 0.42)], index, BAND_WIDTH, BAND_HEIGHT) == []
 
 
 @pytest.fixture(scope="module")
@@ -113,7 +113,7 @@ def test_english_titles(english):
         line("Phenomenal Evil", 0.48, 0.391, w=0.09),
         line("Marksmage", 0.66, 0.391, w=0.06),
     ]
-    assert ids(detect_cards(lines, english, BAND_HEIGHT)) == [3048, 1390, 1129]
+    assert ids(detect_cards(lines, english, BAND_WIDTH, BAND_HEIGHT)) == [3048, 1390, 1129]
 
 
 def test_title_wrapped_onto_two_lines(english):
@@ -124,7 +124,7 @@ def test_title_wrapped_onto_two_lines(english):
         line("Stats!", 0.495, 0.407, w=0.03),
         line("Goliath", 0.66, 0.385, w=0.05),
     ]
-    cards = detect_cards(lines, english, BAND_HEIGHT)
+    cards = detect_cards(lines, english, BAND_WIDTH, BAND_HEIGHT)
     assert ids(cards) == [1018, 1402, 1041]
     # 两行拼起来的卡，位置是两行合起来的范围
     assert cards[0].line.h > line("x", 0, 0).h
@@ -136,7 +136,7 @@ def test_description_below_title_is_not_joined_into_it(english):
         line("Gain 35% size and", 0.30, 0.407, w=0.09, h=0.015),
         line("Firebrand", 0.48, 0.385, w=0.05),
     ]
-    assert ids(detect_cards(lines, english, BAND_HEIGHT)) == [1041, 1036]
+    assert ids(detect_cards(lines, english, BAND_WIDTH, BAND_HEIGHT)) == [1041, 1036]
 
 
 def test_second_half_of_wrapped_title_is_not_its_own_card(english):
@@ -147,7 +147,7 @@ def test_second_half_of_wrapped_title_is_not_its_own_card(english):
         line("Goliath", 0.48, 0.385, w=0.05),
         line("Stats!", 0.66, 0.385, w=0.03),
     ]
-    assert ids(detect_cards(lines, english, BAND_HEIGHT)) == [1402, 1041, 1404]
+    assert ids(detect_cards(lines, english, BAND_WIDTH, BAND_HEIGHT)) == [1402, 1041, 1404]
 
 
 def test_title_wrapped_onto_three_lines(english):
@@ -159,7 +159,7 @@ def test_title_wrapped_onto_three_lines(english):
         line("Stats!", 0.385, 0.429, w=0.03),
         line("Firebrand", 0.58, 0.385, w=0.05),
     ]
-    assert ids(detect_cards(lines, english, BAND_HEIGHT)) == [1041, 1402, 1036]
+    assert ids(detect_cards(lines, english, BAND_WIDTH, BAND_HEIGHT)) == [1041, 1402, 1036]
 
 
 def test_wrapped_title_aligned_at_the_bottom_stays_in_the_row(english):
@@ -171,7 +171,7 @@ def test_wrapped_title_aligned_at_the_bottom_stays_in_the_row(english):
         line("Firebrand", 0.58, 0.40, w=0.05),
         line("Marksmage", 0.78, 0.40, w=0.05),
     ]
-    assert ids(detect_cards(lines, english, BAND_HEIGHT)) == [1041, 1018, 1036, 1129]
+    assert ids(detect_cards(lines, english, BAND_WIDTH, BAND_HEIGHT)) == [1041, 1018, 1036, 1129]
 
 
 # ---- 推算漏掉的卡 ---------------------------------------------------------------
@@ -183,7 +183,7 @@ THREE = [("弹跳蜜蜂", 0.298, 4), ("超凡邪恶", 0.478, 4), ("神射法师"
 
 def cards_of(index, titles):
     lines = [line(text, x, 0.397, w=chars * 0.0115) for text, x, chars in titles]
-    return detect_cards(lines, index, BAND_HEIGHT)
+    return detect_cards(lines, index, BAND_WIDTH, BAND_HEIGHT)
 
 
 def screen_x(slot):
@@ -216,10 +216,16 @@ def test_one_of_three_cards_missing(index):
     assert len(slots) == 1 and screen_x(slots[0]) == pytest.approx(0.5, abs=0.01)
 
 
+def test_two_texts_that_are_not_on_card_positions_are_not_cards(index):
+    # 两行挤在左边、间距又不像一排卡
+    assert cards_of(index, [("坦克引擎", 0.10, 4), ("弹球", 0.17, 2)]) == []
+
+
 def test_layout_that_does_not_fit_is_not_guessed(index):
-    # 两张卡挤在左边、间距又不像一排卡：解释不了就不猜
-    titles = [("坦克引擎", 0.10, 4), ("弹球", 0.17, 2)]
-    assert missing_slots(cards_of(index, titles), BAND_WIDTH, H) == []
+    # 三张左右错开的标题，但不是左右对称的（没见过的版面）：照样算卡，只是不猜漏了哪张
+    cards = cards_of(index, [("坦克引擎", 0.10, 4), ("弹球", 0.17, 2), ("超凡邪恶", 0.24, 4)])
+    assert names(cards) == ["坦克引擎", "弹球", "超凡邪恶"]
+    assert missing_slots(cards, BAND_WIDTH, H) == []
 
 
 def test_missing_card_is_read_from_its_own_crop(index):
@@ -259,7 +265,7 @@ def test_real_screenshot_two_wrapped_titles_and_one_single(english):
         OcrLine("General", 783, 107, 49, 18),
         OcrLine("Utility", 1153, 105, 43, 21),
     ]
-    cards = detect_cards(lines, english, BAND_HEIGHT)
+    cards = detect_cards(lines, english, BAND_WIDTH, BAND_HEIGHT)
     assert ids(cards) == [1379, 2004, 1388]
     assert missing_slots(cards, BAND_WIDTH, H) == []
 
@@ -276,6 +282,74 @@ def test_real_screenshot_one_wrapped_title_and_two_single(english):
         OcrLine("Damage", 1125, 107, 53, 18),
         OcrLine("Utility", 1183, 107, 40, 18),
     ]
-    cards = detect_cards(lines, english, BAND_HEIGHT)
+    cards = detect_cards(lines, english, BAND_WIDTH, BAND_HEIGHT)
     assert ids(cards) == [1324, 2004, 2099]
     assert missing_slots(cards, BAND_WIDTH, H) == []
+
+
+# ---- Hao 的诊断截图（2026-12-28）：右边是本程序自己的小窗，里面一列装备名像海克斯名 -------------
+# 文字和位置是 RapidOCR 从那张截图里读到的。装备“风暴狂涌”像海克斯“升级：风暴狂涌”，
+# “海克斯科技枪刃”像“海克斯科技龙魂”。平时识别前会把小窗涂黑，这里测没涂到时也不会认错。
+
+REAL_TITLES = [
+    OcrLine("Prom Queen", 378, 77, 119, 23),
+    OcrLine("Titan's Resolve", 734, 78, 145, 21),
+    OcrLine("Totentanz", 1125, 79, 99, 20),
+]
+SMALL_WINDOW = [
+    OcrLine("风暴狂涌", 1528, 42, 49, 14),
+    OcrLine("海克斯科技枪刃", 1527, 58, 85, 14),
+    OcrLine("中娅沙漏", 1527, 74, 50, 14),
+    OcrLine("纳什之牙", 1523, 90, 53, 15),
+    OcrLine("虚空之杖", 1526, 103, 51, 17),
+]
+
+
+@pytest.fixture(scope="module")
+def look_alikes():
+    """诊断截图里牵涉到的几个海克斯（测试数据里只有一部分海克斯）。"""
+    names = [("舞会女王", "Prom Queen"), ("泰坦的坚决", "Titan's Resolve"), ("死之舞", "Totentanz"),
+             ("升级：风暴狂涌", "Upgrade Stormsurge"), ("海克斯科技龙魂", "Hextech Soul"),
+             ("坦克引擎", "Tank Engine")]
+    catalog = [AugmentInfo(id=i, name=zh, rarity="gold", slug=str(i), icon="") for i, (zh, _) in enumerate(names, 1)]
+    return AugmentIndex(catalog, [(en, info) for (_, en), info in zip(names, catalog)])
+
+
+def test_items_in_our_small_window_look_like_augments(look_alikes):
+    # 先确认前提：这两件装备的名字确实会对上海克斯
+    assert [m.augment.name if (m := look_alikes.match(l.text)) else None for l in SMALL_WINDOW] == [
+        "升级：风暴狂涌", "海克斯科技龙魂", None, None, None]
+
+
+def test_small_window_alone_is_not_a_selection_screen(look_alikes):
+    # 选择界面没开：以前这两行会被当成两张卡，评级一直挂在右边
+    assert detect_cards(SMALL_WINDOW, look_alikes, BAND_WIDTH, BAND_HEIGHT) == []
+
+
+def test_small_window_does_not_add_a_fourth_card(look_alikes):
+    cards = detect_cards(SMALL_WINDOW + REAL_TITLES, look_alikes, BAND_WIDTH, BAND_HEIGHT)
+    assert names(cards) == ["舞会女王", "泰坦的坚决", "死之舞"]
+    assert missing_slots(cards, BAND_WIDTH, H) == []
+
+
+@pytest.mark.parametrize("dropped", range(3))
+def test_small_window_does_not_replace_a_card_being_rerolled(look_alikes, dropped):
+    # 正在刷新的那张暂时没有标题：剩两张真的卡，加小窗里的两行（以前会认成三张，第三张在小窗上）
+    titles = [t for i, t in enumerate(REAL_TITLES) if i != dropped]
+    cards = detect_cards(SMALL_WINDOW + titles, look_alikes, BAND_WIDTH, BAND_HEIGHT)
+    assert [c.line for c in cards] == titles
+    assert [round(s.cx / 100) for s in missing_slots(cards, BAND_WIDTH, H)] == [[4, 8, 12][dropped]]
+
+
+@pytest.mark.parametrize("dropped", [None, 0, 1, 2, 3])
+def test_fourth_card_is_kept_next_to_the_small_window(index, dropped):
+    # “音乐大师”场地真的有第四张卡；少认出一张时照样能推算出来
+    names_4 = ["坦克引擎", "弹球", "黎明使者的坚决", "升级：贪欲九头蛇"]
+    titles = [line(text, x, 0.397, w=chars * 0.0115) for text, x, chars in FOUR]
+    titles = [t for i, t in enumerate(titles) if i != dropped]
+    noise = [line("超凡邪惡", 0.9, 0.38, w=0.03, h=0.013), line("大力", 0.9, 0.395, w=0.03, h=0.013),
+             line("弹跳蜜蜂", 0.9, 0.41, w=0.03, h=0.013)]
+    cards = detect_cards(noise + titles, index, BAND_WIDTH, BAND_HEIGHT)
+    assert names(cards) == [n for i, n in enumerate(names_4) if i != dropped]
+    assert [round(screen_x(s), 1) for s in missing_slots(cards, BAND_WIDTH, H)] == (
+        [] if dropped is None else [round(0.2 + 0.2 * dropped, 1)])

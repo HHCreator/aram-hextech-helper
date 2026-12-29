@@ -490,7 +490,7 @@ class MainWindow(QWidget):
         try:
             text = self.diagnostics_text()
             if capture is not None:
-                text += "\n" + tr("（附件里的“{file}”是最近一次拿去识别的画面）", file=capture_name())
+                text += "\n" + tr("（附件里的“{file}”是最近一次拿去识别的画面，涂黑的地方是本程序自己的小窗和评级）", file=capture_name())
             path = write_diagnostics(path, text, capture)
         except Exception as exc:
             logger.warning(tr("导出诊断文件失败：%s"), exc)

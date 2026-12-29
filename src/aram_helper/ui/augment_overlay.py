@@ -27,6 +27,7 @@ from PySide6.QtWidgets import QWidget
 
 from aram_helper.data.models import AugmentRating, CardSynergy, Synergy
 from aram_helper.game.augment_watcher import AugmentSnapshot, CardView
+from aram_helper.vision.screen import Rect
 from aram_helper import i18n
 from aram_helper.i18n import N_, tr
 from aram_helper.ui.tier_window import STAT_COLUMNS, TIER_COLORS
@@ -121,6 +122,17 @@ def missing_rects(snap: AugmentSnapshot, dpr: float) -> list[QRectF]:
         top = (m.top - g.top) / dpr
         rects.append(QRectF(cx - width / 2, top - height - GAP, width, height))
     return rects
+
+
+def screen_areas(rects: list[QRectF], game: Rect, dpr: float) -> tuple[Rect, ...]:
+    """标签（相对游戏画面左上角的逻辑坐标）在屏幕上占的范围：物理像素，连描边一起。"""
+    areas = []
+    for r in rects:
+        r = r.adjusted(-MARGIN, -MARGIN, MARGIN, MARGIN)
+        left, top = math.floor(r.left() * dpr), math.floor(r.top() * dpr)
+        right, bottom = math.ceil(r.right() * dpr), math.ceil(r.bottom() * dpr)
+        areas.append(Rect(game.left + left, game.top + top, right - left, bottom - top))
+    return tuple(areas)
 
 
 def _shown_part(snap: AugmentSnapshot) -> tuple:
@@ -235,6 +247,8 @@ class AugmentOverlay(QWidget):
         self._snap = AugmentSnapshot()
         self._labels: list[QRectF] = []   # 每张卡的标签在本窗口里的位置
         self._gaps: list[QRectF] = []     # 没认出来的卡的提示在本窗口里的位置
+        # 标签现在在屏幕上的位置（物理像素）。识别线程会读它，所以每次整个换掉，不在原地改
+        self.areas: tuple[Rect, ...] = ()
         self.show_synergy = True          # 标签下面显示装备、海克斯联动
 
     def set_show_synergy(self, value: bool) -> None:
@@ -250,6 +264,7 @@ class AugmentOverlay(QWidget):
             self._snap = AugmentSnapshot()
             self._labels = []
             self._gaps = []
+            self.areas = ()
             self.hide()
             return
         if _shown_part(snap) == _shown_part(self._snap) and self.isVisible():
@@ -270,6 +285,7 @@ class AugmentOverlay(QWidget):
         offset_y = top - snap.game_rect.top / dpr
         self._labels = [rect.translated(-offset_x, -offset_y) for rect in rects]
         self._gaps = [rect.translated(-offset_x, -offset_y) for rect in gaps]
+        self.areas = screen_areas(rects + gaps, snap.game_rect, dpr)
         self._snap = snap
         self.setGeometry(left, top, right - left, bottom - top)
         if not self.isVisible():

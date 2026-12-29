@@ -43,6 +43,7 @@ from aram_helper.ui.main_window import MainWindow
 from aram_helper.ui.icons import IconStore
 from aram_helper.ui.tier_window import TierWindow
 from aram_helper.ui.updater import UpdateController
+from aram_helper.vision.screen import Rect, own_window_rects
 
 logger = logging.getLogger(__name__)
 
@@ -130,8 +131,10 @@ class PollWorker(QObject):
     augments = Signal(object)   # AugmentSnapshot | None：海克斯悬浮层、主窗口
 
     def __init__(self, watcher: ChampSelectWatcher | None = None, augments: AugmentWatcher | None = None,
-                 *, clock=time.monotonic) -> None:
+                 *, clock=time.monotonic, own_areas=own_window_rects) -> None:
+        """own_areas：本程序自己画在屏幕上的东西现在在哪，识别海克斯前从截图里涂黑。在后台线程里调用。"""
         super().__init__()
+        self._own_areas = own_areas
         self._watcher = watcher
         self._augments = augments
         self._clock = clock
@@ -152,7 +155,7 @@ class PollWorker(QObject):
         if self._watcher is None or self._augments is None:
             self.aramkit = AramKitClient(locale=i18n.data_locale())   # 英雄、海克斯、装备的名称用界面的语言
             self._watcher = self._watcher or ChampSelectWatcher(self.aramkit)
-            self._augments = self._augments or AugmentWatcher(self.aramkit)
+            self._augments = self._augments or AugmentWatcher(self.aramkit, own_areas=self._own_areas)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.tick)
         self._timer.start(self.interval_ms)
@@ -467,6 +470,10 @@ class HelperApp(QObject):
         self.main.show_augments(aug)
         self.overlay.show_snapshot(aug if self.show_overlay else None)
 
+    def own_areas(self) -> tuple[Rect, ...]:
+        """小窗、评级标签现在在屏幕上的位置。后台线程会调用，所以不碰 Qt 的窗口，只读现成的结果。"""
+        return (*own_window_rects(), *self.overlay.areas)
+
     def data_report(self) -> str:
         """各数据地址的成败记录（导出诊断信息时用）。只读内存里的记录，不会卡住界面。"""
         aramkit = self._worker.aramkit if self._worker is not None else None
@@ -638,7 +645,7 @@ class HelperApp(QObject):
     def start(self) -> None:
         """开始后台轮询。"""
         self._thread = QThread()
-        self._worker = PollWorker()
+        self._worker = PollWorker(own_areas=self.own_areas)
         self._worker.recognize, self._worker.synergy = self.show_overlay, self.show_synergy
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.start)
