@@ -3,16 +3,23 @@
 游戏需要设置为“无边框”或“窗口”模式，悬浮窗才能盖在游戏上面。
 
 截图用 GDI 从屏幕上复制一块区域（和截图工具一样读的是屏幕，不是游戏窗口），
-而且不带 CAPTUREBLT 标志：这样截到的画面里没有半透明的分层窗口（本程序的悬浮层就是），
-文字识别不会读到我们自己画上去的评级；频繁截图时鼠标指针也不会闪。
+不带 CAPTUREBLT 标志，频繁截图时鼠标指针不会闪。
+
+截到的画面里**有**盖在游戏上面的窗口，包括本程序自己的小窗和评级标签。按文档，不带 CAPTUREBLT 时
+分层窗口应该截不到，但 Windows 11 上实际截得到（2026-12-28 Hao 的诊断截图），小窗里的装备名就被认成过
+海克斯。所以识别之前要把自己的窗口涂黑（own_window_rects、cover_areas）。
+不用 SetWindowDisplayAffinity 让自己的窗口不被截到：那样玩家自己截图、录屏、直播时也看不到小窗，
+而且躲开截图是外挂常用的办法，不值得让反作弊误会。
 """
 
 from __future__ import annotations
 
 import logging
 import sys
+import threading
 from dataclasses import dataclass
-from typing import Protocol
+from functools import cache
+from typing import Iterable, Protocol
 
 from PIL import Image
 
@@ -88,6 +95,72 @@ def cursor_position() -> tuple[int, int] | None:
     except (AttributeError, OSError):
         return None
     return point.x, point.y
+
+
+# ---- 自己的窗口 ---------------------------------------------------------------
+
+_GWL_EXSTYLE = -20
+_WS_EX_TOPMOST = 0x00000008
+_WS_EX_TRANSPARENT = 0x00000020
+COVER_COLOR = (0, 0, 0)
+
+
+@cache
+def _window_api():
+    """查自己的窗口用的几个系统函数：(user32, EnumThreadWindows 的回调类型)。"""
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32")
+    callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumThreadWindows.argtypes = [wintypes.DWORD, callback, wintypes.LPARAM]
+    user32.EnumThreadWindows.restype = wintypes.BOOL
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.IsWindowVisible.restype = wintypes.BOOL
+    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.GetWindowLongW.restype = wintypes.LONG
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetWindowRect.restype = wintypes.BOOL
+    return user32, callback
+
+
+def own_window_rects() -> tuple[Rect, ...]:
+    """本程序盖在游戏上面的窗口（选人 / 对局小窗、它的提示文字等）现在在屏幕上的位置，物理像素。
+
+    只列自己界面线程的窗口，不看别的程序。只算置顶的：游戏在前台时，主窗口这种普通窗口在游戏后面，
+    不会挡住画面，涂掉那块反而会把真的卡涂没。鼠标能穿透的评级标签也不算：它的窗口是一整条，
+    标签之间露出来的画面还要用，标签的位置由它自己给（AugmentOverlay.areas）。
+    """
+    if sys.platform != "win32":
+        return ()
+    import ctypes
+    from ctypes import wintypes
+
+    user32, callback = _window_api()
+    rects: list[Rect] = []
+
+    def visit(hwnd, _param) -> bool:
+        style = user32.GetWindowLongW(hwnd, _GWL_EXSTYLE)
+        if not user32.IsWindowVisible(hwnd) or not style & _WS_EX_TOPMOST or style & _WS_EX_TRANSPARENT:
+            return True
+        r = wintypes.RECT()
+        if user32.GetWindowRect(hwnd, ctypes.byref(r)) and r.right > r.left and r.bottom > r.top:
+            rects.append(Rect(r.left, r.top, r.right - r.left, r.bottom - r.top))
+        return True
+
+    # 界面都在主线程里
+    user32.EnumThreadWindows(threading.main_thread().native_id, callback(visit), 0)
+    return tuple(rects)
+
+
+def cover_areas(image: Image.Image, origin: Rect, areas: Iterable[Rect]) -> None:
+    """把截图（截的是屏幕上 origin 这块）里的几块区域涂黑。areas 是屏幕物理像素坐标。"""
+    for area in areas:
+        x0, y0 = max(0, area.left - origin.left), max(0, area.top - origin.top)
+        x1 = min(image.width, area.left + area.width - origin.left)
+        y1 = min(image.height, area.top + area.height - origin.top)
+        if x1 > x0 and y1 > y0:
+            image.paste(COVER_COLOR, (x0, y0, x1, y1))
 
 
 class ScreenGrabber(Protocol):

@@ -172,6 +172,36 @@ def test_overlay_only_covers_the_labels(helper, fake):
         assert 0 <= rect.top() and rect.bottom() <= g.height()
 
 
+def test_recognition_is_told_where_our_labels_are(helper, fake):
+    """识别海克斯前要把自己的标签涂黑：位置要盖住整个标签，又不能碰到标题和标签之间露出来的画面。"""
+    from aram_helper.ui.augment_overlay import screen_areas
+
+    ratings = fake.client().rate_augments(157, [3048, 1095])
+    cards = (CardView(ratings[0], Rect(500, 420, 90, 22)), CardView(ratings[1], Rect(900, 420, 90, 22)))
+    aug = AugmentSnapshot(champion_id=157, game_rect=Rect(100, 50, 1920, 1080), cards=cards,
+                          missing=(Rect(1383, 410, 307, 44),))
+    assert helper.own_areas() == ()
+    helper.on_snapshot(IN_GAME)
+    helper.on_augments(aug)
+    areas = helper.own_areas()
+    assert len(areas) == 3                                   # 两张卡的标签，和“这张没认出来”
+    for area, title in zip(areas, (cards[0].title_rect, cards[1].title_rect, aug.missing[0])):
+        assert abs(area.left + area.width / 2 - (title.left + title.width / 2)) <= 2
+        assert area.top + area.height < title.top            # 不碰标题
+    assert areas[0].left + areas[0].width < areas[1].left    # 标签之间露出来的画面不算
+    g = helper.overlay.geometry()
+    for area, rect in zip(areas, helper.overlay._labels):
+        assert area.left <= g.left() + rect.left() and area.left + area.width >= g.left() + rect.right()
+        assert area.top <= g.top() + rect.top() and area.top + area.height >= g.top() + rect.bottom()
+
+    # 缩放 150%：换算成物理像素
+    (scaled,) = screen_areas([helper.overlay._labels[0]], Rect(0, 0, 1920, 1080), 1.5)
+    assert abs(scaled.width - 1.5 * areas[0].width) <= 2
+
+    helper.on_augments(None)
+    assert helper.own_areas() == ()
+
+
 # ---- 小窗：选人时的平衡调整和召唤师技能，对局中的出装和加点 ---------------------------
 
 

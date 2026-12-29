@@ -90,6 +90,7 @@ EN: dict[str, str] = {
     "第 %d 次选择海克斯%s": "Augment pick %d%s",
     "（{level} 级）": " (level {level})",
     "查询装备失败：%s": "Couldn't get items: %s",
+    "查询自己的窗口位置失败：%s": "Couldn't locate the helper's own windows: %s",
     "海克斯联动数据加载失败：%s": "Couldn't load augment synergy data: %s",
     "海克斯识别：%s": "Augment recognition: %s",
     "认出海克斯：%s": "Recognized augments: %s",
@@ -325,7 +326,9 @@ EN: dict[str, str] = {
     "zip 压缩包 (*.zip)": "Zip archive (*.zip)",
     "文本文件 (*.txt)": "Text file (*.txt)",
     "保存诊断文件": "Save diagnostics",
-    "（附件里的“{file}”是最近一次拿去识别的画面）": "(The attached \"{file}\" is the last image used for recognition)",
+    "（附件里的“{file}”是最近一次拿去识别的画面，涂黑的地方是本程序自己的小窗和评级）":
+        "(The attached \"{file}\" is the last image used for recognition; "
+        "the black areas are the helper's own windows and labels)",
     "导出诊断文件失败：%s": "Couldn't export diagnostics: %s",
     "导出失败": "Export failed",
     "诊断文件没能保存：{error}\n可以换个位置再试，或者先用“复制”把文字版复制出来。":

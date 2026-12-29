@@ -7,6 +7,7 @@
 - 卡片在屏幕上时，每次只截图对比几张卡的标题区域（很便宜），标题变了（刷新、选完关掉）
   才马上重新识别；没变就沿用上次的结果，最多 REFRESH_S 秒强制重新识别一次。
   某张卡正在刷新、暂时认不出时，继续盯着它的位置，等它的标题出来再马上识别。
+- 截图里有本程序自己的小窗和评级标签，识别之前先涂黑，免得把小窗里的装备名、标签里的联动当成海克斯。
 - 卡片左右对称地排在画面正中（“音乐大师”场地是四张）。认出的几张不对称，说明漏了一张：
   等那张卡的画面稳定下来，把它单独截出来放大再认一次（整条横带里认不出的，单独放大后常常能认出）。
   同一个画面只单独认一次，认出的结果在画面不变时一直沿用；实在认不出就在那张卡上标“没认出”。
@@ -36,7 +37,7 @@ import threading
 import time
 from concurrent.futures import Executor, Future
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, Iterable
 
 import numpy as np
 from PIL import Image, ImageStat
@@ -62,9 +63,11 @@ from aram_helper.vision.screen import (
     GameWindow,
     Rect,
     ScreenGrabber,
+    cover_areas,
     cursor_position,
     find_game_window,
     make_grabber,
+    own_window_rects,
 )
 
 logger = logging.getLogger(__name__)
@@ -234,8 +237,10 @@ class AugmentWatcher:
         make_live_client: Callable[[], LiveClient] = LiveClient,
         clock: Callable[[], float] = time.monotonic,
         cursor: Callable[[], tuple[int, int] | None] = cursor_position,
+        own_areas: Callable[[], Iterable[Rect]] = own_window_rects,
         synergy_executor: Executor | None = None,
     ) -> None:
+        """own_areas：本程序自己画在屏幕上的东西现在在哪（物理像素），识别前从截图里涂黑。"""
         self._aramkit = aramkit
         self._find_window = find_window
         self._make_grabber = make_grabber
@@ -243,6 +248,8 @@ class AugmentWatcher:
         self._make_live_client = make_live_client
         self._clock = clock
         self._cursor = cursor
+        self._own_areas = own_areas
+        self._own_error = ""
         self._grabber: ScreenGrabber | None = None
         self._engine: OcrEngine | None = None
         self._engine_error = ""
@@ -559,6 +566,7 @@ class AugmentWatcher:
         except Exception as exc:  # 锁屏、弹出管理员权限确认框时截不到图
             self._close_grabber()
             return AugmentSnapshot(game_rect=window.rect, note=tr("截图失败：{error}", error=exc))
+        self._cover_own(image, band)
         if showing and not self._should_rescan(image, now):
             self._track_cursor(window.rect, self._last.cards)
             return self._with_synergy(self._last)
@@ -576,7 +584,7 @@ class AugmentWatcher:
         lines = unscale_lines(engine.recognize(ocr_image), scale)
         self.ocr_count += 1
         ocr_text = tuple(line.text for line in lines)
-        cards = detect_cards(lines, index, band.height)
+        cards = detect_cards(lines, index, band.width, band.height)
         missing: list[tuple[int, int, int, int]] = []
         if cards:
             cards, missing, slot_text = self._recover_missing(engine, image, cards, index, window.rect.height)
@@ -625,6 +633,18 @@ class AugmentWatcher:
         self._prints = [(box, thumbnail(image, box)) for box in boxes]
         self._last, self._last_at, self._idle = snap, now, None
         return snap
+
+    def _cover_own(self, image: Image.Image, band: Rect) -> None:
+        """把截图里本程序自己的小窗、评级标签涂黑。"""
+        try:
+            areas = tuple(self._own_areas())
+        except Exception as exc:  # 查不到自己的窗口在哪，就按截到的画面识别
+            if str(exc) != self._own_error:
+                logger.warning(tr("查询自己的窗口位置失败：%s"), exc)
+                self._own_error = str(exc)
+            return
+        self._own_error = ""
+        cover_areas(image, band, areas)
 
     def _recover_missing(
         self, engine: OcrEngine, image: Image.Image, cards: list[DetectedCard], index: AugmentIndex, game_height: int

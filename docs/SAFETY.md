@@ -21,6 +21,7 @@
 | 局内当前英雄、等级和装备 | Live Client Data API（`https://127.0.0.1:2999`，`/liveclientdata/activeplayername`、`/liveclientdata/playerlist`、`/liveclientdata/activeplayer`） | Riot 官方公开的只读接口；只取自己的英雄、等级和装备 id。等级在海克斯选择界面出现时问一次，用来判断这是第几次选择；这局见过的选择次数追上等级能拿到的次数后，每 3 秒问一次等级（升到 7、11、15 级才会有下一次选择，这段时间就不用每秒识别画面）；装备只在海克斯选择界面开着时最多每 2 秒问一次，用来算海克斯和装备的联动 |
 | 这局选了哪张海克斯 | 系统函数 `GetPhysicalCursorPos`（鼠标现在在屏幕上的位置） | 只在海克斯选择界面开着时问一下鼠标在哪，推测界面关掉前停在哪张卡上；不挂钩子、不拦截或模拟点击，不读游戏的任何东西 |
 | 屏幕上的海克斯 | 截取游戏画面中间一条横带 + 本地文字识别（RapidOCR，模型随程序安装；也可选 Windows 自带 OCR） | 和截图软件一样，用 GDI 从屏幕（不是游戏窗口）复制像素，不向游戏发任何消息；截图只在内存里，不存盘；游戏不在前台时不截图 |
+| 本程序自己的小窗在哪 | 系统函数 `EnumThreadWindows`、`GetWindowRect` 等 | 只列自己界面线程的窗口，不看游戏和别的程序的；识别前把截图里自己的小窗和评级标签涂黑，免得把小窗里的装备名当成海克斯。不让自己的窗口躲开截图（不用 `SetWindowDisplayAffinity`） |
 | 统计数据（tier、海克斯、召唤师技能、加点、出装、海克斯和装备/海克斯一起时的胜率）、大乱斗平衡调整、英雄/海克斯/装备/召唤师技能名称 | ARAMKit 公开 JSON | 普通 HTTPS 请求，只放在内存里；名称和调整说明按界面语言下载中文（zh-CN）或英文（en-US）的 |
 | 英雄头像、装备和召唤师技能图标 | ARAMKit 的同一个数据地址（`data.aramkit.cn` / `data.aramkit.com` 的 `/assets/...`，文件名带内容哈希） | 普通 HTTPS GET，只放在内存里（最多几百张，先丢最久没用的），不存盘；只要小窗里用到的那几张 |
 | 界面语言 | 用户在主窗口或托盘菜单里选的（注册表 `HKCU\Software\AramHexHelper` 的 `Language`）；没选过时看 Windows 的显示语言（系统函数 `GetUserDefaultUILanguage`） | 只读；只有用户自己换语言时才写这一个值，见下面 |
